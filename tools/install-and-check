@@ -1,0 +1,85 @@
+#!/bin/bash
+# Run as the logged-in user. --upgrade never changes profiles or limits.
+# The original no-argument hardware test also performs a one-step SPL probe.
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")/.."
+if (( EUID == 0 )); then
+    echo "Запустите без sudo. Скрипт запросит авторизацию для конкретных команд."
+    exit 1
+fi
+if [[ $(cat /sys/class/dmi/id/{sys_vendor,product_name,bios_version} | paste -sd:) != LENOVO:82WM:LPCN62WW ||
+      $(uname -r) != 7.0.* || ! -d /lib/modules/$(uname -r)/build/include ]]; then
+    echo "Проверка рассчитана на Lenovo 82WM с LPCN62WW и заголовками ядра 7.0."
+    exit 1
+fi
+if [[ ! -x /usr/lib/dkms/common.postinst ]]; then
+    echo "Не установлен DKMS."
+    exit 1
+fi
+key_state="$(LC_ALL=C mokutil --test-key /var/lib/shim-signed/mok/MOK.der 2>/dev/null || true)"
+if [[ "$key_state" != *" is already enrolled" || ! -f /var/lib/shim-signed/mok/MOK.priv ]]; then
+    echo "Не удалось подтвердить регистрацию ключа DKMS. Установка остановлена."
+    exit 1
+fi
+(cd dist && sha256sum --check SHA256SUMS)
+if [[ ${1:-} == "--preflight" ]]; then
+    echo "Проверка пройдена. Установка и запись не выполнялись."
+    exit 0
+fi
+if [[ $# != 0 && ( $# != 1 || $1 != --upgrade ) ]]; then
+    echo "Использование: tools/install-and-check [--preflight|--upgrade]" >&2
+    exit 2
+fi
+mkdir -p .local backups
+if [[ ${1:-} == --upgrade ]]; then
+    before="$(mktemp .local/before-upgrade.XXXXXXXX)"
+    ./legion-power report > "$before"
+    if /usr/bin/python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if s["mode"]=="custom" and any(v["editable"] for v in s["limits"].values()) else 1)' "$before"; then
+        ./legion-power save "backups/82WM-$(date +%Y%m%d-%H%M%S)-before-upgrade.json"
+    fi
+fi
+echo "Установка Legion Power и модуля DKMS. Автозагрузка GameZone останется без изменений."
+/usr/bin/sudo /usr/bin/dpkg -i dist/legion-power_0.5.0_all.deb dist/legion-power-extra-dkms_0.3.0_all.deb
+if [[ ${1:-} == --upgrade ]]; then
+    /usr/bin/legion-power auth-check
+    /usr/bin/legion-power driver
+    /usr/bin/legion-power status
+    /usr/bin/python3 -I - "$before" <<'PY'
+import json, subprocess, sys
+with open(sys.argv[1]) as file:
+    old = json.load(file)
+new = json.loads(subprocess.check_output(["/usr/bin/legion-power", "status", "--json"]))
+if new.get("extra_version") != "0.3.0":
+    raise SystemExit("Не удалось подтвердить загрузку модуля 0.3.0. Проверьте dkms status.")
+if old["mode"] and old["mode"] != new["mode"]:
+    raise SystemExit("Профиль изменился во время установки. Проверьте показания.")
+if old["mode"] == "custom":
+    diff = [k for k, v in old["limits"].items() if v["value"] is not None
+            and new["limits"].get(k, {}).get("value") != v["value"]]
+    if diff:
+        raise SystemExit("Проверьте изменения во время установки — " + ", ".join(diff))
+print("Обновление завершено без пробной записи. Откройте Legion Power заново.")
+PY
+    /usr/bin/legion-power monitor
+    exit 0
+fi
+/usr/bin/legion-power driver
+log="$(mktemp .local/check.XXXXXXXX)"
+{
+    /usr/bin/legion-power status
+    /usr/bin/python3 -I - <<'PY'
+import json, subprocess
+s = json.loads(subprocess.check_output(['/usr/bin/legion-power','status','--json']))
+limits = s['limits']
+if not s['extra'] or not all(k in limits and limits[k]['value'] is not None for k in ('cross','ctgp','boost')):
+    raise SystemExit('Не все основные лимиты WMI прочитаны. Пробную запись пропускаю.')
+if s['mode'] != 'custom' or not s['ac'] or [limits[k]['value'] for k in ('spl','sppt','fppt')] != [60,60,70]:
+    raise SystemExit('Изменились условия проверки. Пробную запись пропускаю.')
+PY
+    /usr/bin/legion-power save "backups/82WM-$(date +%Y%m%d-%H%M%S).json"
+    echo "Проверка SPL с возвратом в исходное состояние…"
+    /usr/bin/sudo /usr/bin/legion-power probe
+    /usr/bin/legion-power status
+} 2>&1 | tee "$log"
+echo "Готово. Запуск из меню приложений или командой legion-power."

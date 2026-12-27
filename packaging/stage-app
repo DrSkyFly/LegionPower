@@ -1,0 +1,17 @@
+#!/bin/bash
+# Common files for distribution packages. Never install into the running OS.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest="${1:?Pass an empty package staging directory}"
+[[ -d $dest && ! $dest -ef / && ! -e $dest/usr && ! -L $dest/usr ]] || exit 1
+umask 022
+id=local.legionpower.LegionPower
+install -Dm755 legion-power "$dest/usr/bin/legion-power"
+for source in legion_power/{__init__,core,client,cli,demo,ui,monitor,dashboard,i18n,translations}.py; do
+    install -Dm644 "$source" "$dest/usr/lib/legion-power/$source"
+done
+chmod 755 "$dest/usr/lib/legion-power/legion_power/core.py"
+install -Dm644 "packaging/$id.desktop" "$dest/usr/share/applications/$id.desktop"
+install -Dm644 "packaging/$id.svg" "$dest/usr/share/icons/hicolor/scalable/apps/$id.svg"
+install -Dm644 packaging/local.legionpower.policy "$dest/usr/share/polkit-1/actions/local.legionpower.policy"
+install -Dm644 LICENSE "$dest/usr/share/licenses/legion-power/LICENSE"

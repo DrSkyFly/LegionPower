@@ -1,0 +1,22 @@
+#!/bin/bash
+# Build the public files without installing packages or modifying a release.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 022
+for cmd in dpkg-deb desktop-file-validate rpmbuild makepkg rpmkeys rpm2cpio cpio bsdtar; do
+    command -v "$cmd" >/dev/null || { echo "Missing build tool: $cmd" >&2; exit 1; }
+done
+./tools/build-debs
+./tools/build-linux --all
+./tests/check-packages
+mkdir -p dist/release
+# Manifests identify the current versions even when dist/ has older builds.
+for folder in dist dist/linux; do
+    while read -r hash file; do
+        [[ "$file" != */* && -n "$hash" ]]
+        install -m644 "$folder/$file" dist/release/
+    done < "$folder/SHA256SUMS"
+done
+cat dist/SHA256SUMS dist/linux/SHA256SUMS > dist/release/SHA256SUMS
+(cd dist/release && sha256sum --check SHA256SUMS)
+echo "Release files: dist/release/ (publish only the listed files and SHA256SUMS)"

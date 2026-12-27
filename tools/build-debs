@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 022
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1798329600}"
+mkdir -p build dist
+stage="$(mktemp -d build/package.XXXXXXXX)"
+app="$stage/app"
+extra="$stage/extra"
+install -Dm644 packaging/app.control "$app/DEBIAN/control"
+desktop-file-validate packaging/local.legionpower.LegionPower.desktop
+./packaging/stage-app "$app"
+install -Dm644 packaging/driver.control "$extra/DEBIAN/control"
+install -Dm755 packaging/driver.postinst "$extra/DEBIAN/postinst"
+install -Dm755 packaging/driver.prerm "$extra/DEBIAN/prerm"
+install -Dm644 packaging/driver.control "$extra/usr/share/legion-power/extra-dkms"
+driver_version="$(awk '/^Version: / {print $2}' packaging/driver.control)"
+for source in driver/{Makefile,dkms.conf,legion_power_extra.c}; do
+    install -Dm644 "$source" "$extra/usr/src/legion-power-extra-${driver_version}/${source##*/}"
+done
+for file in README{,.en}.md CHANGELOG.md CONTRIBUTING.md SECURITY.md LICENSE \
+            docs/{guide,guide.en,build,build.en,compatibility,verification,portable.en}.md \
+            docs/screenshots/{custom,monitor,watts}-{ru,en}.png; do
+    install -Dm644 "$file" "$app/usr/share/doc/legion-power/$file"
+done
+install -Dm644 LICENSE "$app/usr/share/doc/legion-power/copyright"
+install -Dm644 LICENSE "$extra/usr/share/doc/legion-power-extra-dkms/copyright"
+for package in "$extra" "$app"; do
+    find "$package" -type d -exec chmod 755 {} +
+    dpkg-deb --root-owner-group -Zxz --build "$package" dist/
+done
+version="$(awk '/^Version: / {print $2}' packaging/app.control)"
+(cd dist && sha256sum "legion-power_${version}_all.deb" "legion-power-extra-dkms_${driver_version}_all.deb" > SHA256SUMS)

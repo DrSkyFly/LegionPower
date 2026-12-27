@@ -1,0 +1,17 @@
+name: Предложение / Feature request
+description: Предложить улучшение / Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Какую задачу вы решаете? / What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Желаемый результат / Desired behavior
+      description: Уберите личные данные. Remove personal data before posting.
+    validations:
+      required: true

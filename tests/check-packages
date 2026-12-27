@@ -1,0 +1,109 @@
+#!/usr/bin/python3 -IB
+"""Verify local packages without installing anything or touching firmware."""
+from pathlib import Path
+import json
+import os
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+LINUX = DIST / "linux"
+NAME = "legion-power-0.5.0"
+DEB = DIST / "legion-power_0.5.0_all.deb"
+DKMS = DIST / "legion-power-extra-dkms_0.3.0_all.deb"
+RPM = LINUX / f"{NAME}-1.noarch.rpm"
+ARCH = LINUX / f"{NAME}-1-any.pkg.tar.zst"
+TAR = LINUX / f"{NAME}.tar.xz"
+
+
+def run(*args, cwd=ROOT, data=None):
+    return subprocess.run(args, cwd=cwd, input=data, stdout=subprocess.PIPE,
+                          check=True, timeout=30).stdout
+
+
+def payload(folder):
+    entries = {}
+    for path in (folder / "usr").rglob("*"):
+        relative = path.relative_to(folder).as_posix()
+        assert not path.is_symlink(), relative
+        if path.is_file() and not relative.startswith("usr/share/doc/"):
+            entries[relative] = (path.stat().st_mode & 0o777, path.read_bytes())
+    return entries
+
+
+def verify(tmp):
+    for folder in (LINUX, DIST):
+        run("sha256sum", "--check", "SHA256SUMS", cwd=folder)
+    assert {line.split()[1] for line in (LINUX / "SHA256SUMS").read_text().splitlines()} == {
+        RPM.name, ARCH.name, TAR.name}
+    assert {line.split()[1] for line in (DIST / "SHA256SUMS").read_text().splitlines()} == {
+        DEB.name, DKMS.name}
+    run("dpkg-deb", "-R", DKMS, tmp / "dkms")
+    driver = tmp / "dkms/usr/src/legion-power-extra-0.3.0"
+    assert set(p.name for p in driver.iterdir()) == {"legion_power_extra.c", "Makefile", "dkms.conf"}
+    for path in driver.iterdir():
+        assert path.read_bytes() == (ROOT / "driver" / path.name).read_bytes()
+    assert 'PACKAGE_VERSION="0.3.0"' in (driver / "dkms.conf").read_text()
+    assert 'MODULE_VERSION("0.3.0")' in (driver / "legion_power_extra.c").read_text()
+    for name in ("postinst", "prerm"):
+        script = tmp / "dkms/DEBIAN" / name
+        assert os.access(script, os.X_OK)
+        assert script.read_bytes() == (ROOT / "packaging" / f"driver.{name}").read_bytes()
+        assert "0.3.0" in script.read_text()
+        run("sh", "-n", script)
+    print("dkms: version, sources and package scripts match")
+    for subdir in ("db", "ref", "deb", "rpm", "arch", "portable"):
+        (tmp / subdir).mkdir()
+    run(ROOT / "packaging/stage-app", tmp / "ref")
+    reference = payload(tmp / "ref")
+    assert len(reference) == 15
+    license_text = (ROOT / "LICENSE").read_bytes()
+    assert reference["usr/share/licenses/legion-power/LICENSE"][1] == license_text
+    assert (tmp / "dkms/usr/share/doc/legion-power-extra-dkms/copyright").read_bytes() == license_text
+    run("dpkg-deb", "-x", DEB, tmp / "deb")
+    helper = tmp / "deb/usr/lib/legion-power/legion_power/core.py"
+    assert os.access(helper, os.X_OK) and b"legion-power/1 ready" in helper.read_bytes()
+    run("rpmkeys", "--dbpath", tmp / "db", "--checksig", RPM)
+    assert not run("rpm", "--dbpath", tmp / "db", "-qp", "--scripts", RPM).strip()
+    run("cpio", "-id", "--no-absolute-filenames", "--quiet", cwd=tmp / "rpm",
+        data=run("rpm2cpio", RPM))
+    run("bsdtar", "-xf", ARCH, cwd=tmp / "arch")
+    assert not (tmp / "arch/.INSTALL").exists()
+    assert "pkgname = legion-power" in (tmp / "arch/.PKGINFO").read_text()
+    for family in ("deb", "rpm", "arch"):
+        assert payload(tmp / family) == reference, family
+        print(f"{family}: {len(reference)} files, content and permissions match")
+    run("bsdtar", "-xf", TAR, cwd=tmp / "portable")
+    base = tmp / "portable" / NAME
+    expected = {"legion-power", "tools/check-compat", "packaging/stage-app", "INSTALL.md", "INSTALL.en.md", "LICENSE",
+                "packaging/local.legionpower.LegionPower.svg",
+                "packaging/local.legionpower.LegionPower.desktop",
+                "packaging/local.legionpower.policy"}
+    expected.update(f"legion_power/{part}.py" for part in ("__init__", "client", "core", "ui",
+                                                         "cli", "demo", "monitor", "dashboard", "i18n", "translations"))
+    assert set((tmp / "portable").iterdir()) == {base}
+    assert {p.relative_to(base).as_posix() for p in base.rglob("*") if not p.is_dir()} == expected
+    for relative in expected:
+        original = {"INSTALL.md": "docs/compatibility.md", "INSTALL.en.md": "docs/portable.en.md"}.get(relative, relative)
+        assert (base / relative).read_bytes() == (ROOT / original).read_bytes()
+        assert not (base / relative).is_symlink()
+    assert os.access(base / "tools/check-compat", os.X_OK)
+    assert b"status" in run(base / "legion-power", "--help", cwd=tmp)
+    assert b"monitor" in run(base / "legion-power", "--help", cwd=tmp)
+    for code, text in (("ru", "Длительный"), ("en", "Sustained")):
+        assert text in run(base / "legion-power", "--lang", code, "demo", "amd-8", "--text", cwd=tmp).decode()
+    reading = json.loads(run(base / "legion-power", "monitor", "--json", cwd=tmp))
+    for chip in ("cpu", "gpu"):
+        assert {"temp_c", "power_w", "fan_rpm", "usage_pct", "clock_mhz"} <= reading[chip].keys()
+    for vendor in ("intel", "amd"):
+        for gen in (8, 9, 10):
+            sample = json.loads(run(base / "legion-power", "demo", f"{vendor}-{gen}", "--json", cwd=tmp))
+            assert sample["simulated"] and sample["generation"] == gen and sample["vendor"].lower() == vendor
+    print("portable: allowlist, source and CLI match")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        verify(Path(work))

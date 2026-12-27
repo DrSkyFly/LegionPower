@@ -1,0 +1,74 @@
+# Build Legion Power from source
+
+[Русский](build.md) · [Home](../README.en.md) · [User guide](guide.en.md)
+
+Use the full source tree and run the build scripts as a regular user. A Lenovo laptop is not required. The portable archive only contains the files needed to run the application.
+
+## Get the release sources
+
+```sh
+git clone --branch v0.5.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
+cd LegionPower
+```
+
+Use the `main` branch to work on the development version. The scripts use Bash. The GUI uses the system Python 3.10+, PyGObject, GTK 4.14+ and libadwaita 1.5+. The CLI works without GTK.
+
+## Debian, Ubuntu and Mint
+
+For the DEB build, GUI and tests on Ubuntu 24.04 or later, install the following dependencies.
+
+```sh
+sudo apt update
+sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 pkexec kmod \
+  dpkg-dev desktop-file-utils xz-utils build-essential xvfb xauth imagemagick
+/usr/bin/python3 -m unittest -v
+./tests/check-driver
+./tests/check-ui
+./tools/build-debs
+(cd dist && sha256sum --check SHA256SUMS)
+```
+
+Install or upgrade the application with the following commands.
+
+```sh
+sudo apt install ./dist/legion-power_0.5.0_all.deb
+legion-power status
+```
+
+The second DEB contains DKMS 0.3.0 sources. It targets only **82WM, BIOS LPCN62WW and Linux 7.0.x**. Building the package does not compile, install or load the module. DKMS compiles it on installation. [Module installation guide](guide.en.md#optional-module-for-82wm)
+
+## Fedora
+
+```sh
+sudo dnf install git bash coreutils tar xz desktop-file-utils rpm-build
+./tools/build-linux --rpm
+(cd dist/linux && sha256sum --check SHA256SUMS)
+sudo dnf install ./dist/linux/legion-power-0.5.0-1.noarch.rpm
+```
+
+## Arch Linux
+
+```sh
+sudo pacman -S --needed base-devel git desktop-file-utils libarchive xz zstd
+./tools/build-linux --arch
+(cd dist/linux && sha256sum --check SHA256SUMS)
+sudo pacman -U ./dist/linux/legion-power-0.5.0-1-any.pkg.tar.zst
+```
+
+The build uses `makepkg`. The distribution package manager resolves the application dependencies during installation.
+
+## Portable build
+
+Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.5.0.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
+
+To run from the source directory, try `./legion-power --lang en status` or `./legion-power demo amd-8`. Hardware writes require the installed system helper.
+
+## Checks and release packaging
+
+- `/usr/bin/python3 -m unittest -v` covers validation, reports, both languages, authorization and operations on mock hardware.
+- `./tests/check-driver` runs the kernel module logic with mock WMI calls under AddressSanitizer and UndefinedBehaviorSanitizer.
+- `./tests/check-ui` runs GTK on Xvfb. It exercises writes against a test controller. The real system is accessed only for reading. Test screenshots stay under `build/ui/`.
+- `./tests/check-firmware` is optional and requires a local DSDT from a compatible laptop and ACPICA. Keep firmware tables private.
+- `./tools/build-release` builds all formats on one host with DEB, RPM and Arch tooling. Verification also requires `rpmkeys`, `rpm2cpio`, `cpio` and `bsdtar`. The script runs `./tests/check-packages` and collects five artifacts and a single SHA256SUMS in `dist/release/`. Check the version, filenames and hashes before publishing.
+
+The hardware tests `legion-power probe`, `tools/check-gpu` and `tools/install-and-check` without arguments can write real power limits. They are outside the build and compatibility checks.

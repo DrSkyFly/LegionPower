@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build/test
+sed '/^#include <linux\//d' driver/legion_power_extra.c > build/test/driver-body.c
+cc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Ibuild/test -fsanitize=undefined,address -g tests/check_driver.c -o build/test/driver-test
+build/test/driver-test

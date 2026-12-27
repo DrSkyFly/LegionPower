@@ -1,0 +1,49 @@
+#!/bin/bash
+# Repackage the same userspace app for Linux. No DKMS or hardware tests.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 022
+case "${1:-}" in
+    ""|--rpm|--arch|--all) ;;
+    *) echo "Usage: tools/build-linux [--rpm|--arch|--all]" >&2; exit 2 ;;
+esac
+desktop-file-validate packaging/local.legionpower.LegionPower.desktop
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1798329600}"
+name="legion-power-$(awk '/^Version: / {print $2}' packaging/app.control)"
+tmp="$(mktemp -d /tmp/legion-power.XXXXXXXX)"
+out="$PWD/dist/linux"
+mkdir -p "$out" "$tmp/$name"
+for file in LICENSE legion-power legion_power/{__init__,core,client,cli,demo,ui,monitor,dashboard,i18n,translations}.py tools/check-compat \
+            packaging/stage-app packaging/local.legionpower.policy \
+            packaging/local.legionpower.LegionPower.{svg,desktop}; do
+    mode=644
+    [[ -x $file ]] && mode=755
+    install -Dm"$mode" "$file" "$tmp/$name/$file"
+done
+install -Dm644 docs/compatibility.md "$tmp/$name/INSTALL.md"
+install -Dm644 docs/portable.en.md "$tmp/$name/INSTALL.en.md"
+tar -C "$tmp" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+    -cJf "$tmp/$name.tar.xz" "$name"
+artifacts=("$name.tar.xz")
+if [[ ${1:-} == --rpm || ${1:-} == --all ]]; then
+    rpmbuild -bb --define "_topdir $tmp/rpm" --define "_sourcedir $tmp" \
+        --define "_dbpath $tmp/db" --define "_tmppath $tmp" --define "_buildhost localhost" \
+        --define "use_source_date_epoch_as_buildtime 1" \
+        --define "build_mtime_policy clamp_to_source_date_epoch" \
+        --define "_rpmformat 4" packaging/legion-power.spec
+    cp "$tmp/rpm/RPMS/noarch/$name-1.noarch.rpm" "$tmp/"
+    artifacts+=("$name-1.noarch.rpm")
+fi
+if [[ ${1:-} == --arch || ${1:-} == --all ]]; then
+    checksum="$(sha256sum "$tmp/$name.tar.xz" | cut -d' ' -f1)"
+    sed "s/@SOURCE_SHA256@/$checksum/" packaging/PKGBUILD.in > "$tmp/PKGBUILD"
+    # Pure Python. Cross-packaging doesn't require the target GTK on this host.
+    (cd "$tmp" && PACKAGER="Legion Power" PKGEXT=.pkg.tar.zst \
+        BUILDDIR="$tmp" SRCDEST="$tmp" PKGDEST="$tmp" makepkg --nodeps --nosign --nocolor)
+    artifacts+=("$name-1-any.pkg.tar.zst")
+fi
+for target in "${artifacts[@]}"; do
+    install -m644 "$tmp/$target" "$out/"
+done
+(cd "$out" && sha256sum "${artifacts[@]}" > SHA256SUMS && sha256sum --check SHA256SUMS)
+printf "Output: %s\nStaging: %s\n" "$out" "$tmp"

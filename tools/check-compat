@@ -1,0 +1,139 @@
+#!/usr/bin/python3 -IB
+"""Local, unprivileged discovery. No subprocess, modprobe, writes or uploads."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+if sys.version_info < (3, 10):
+    sys.exit("System Python 3.10 or later is required. / Нужен системный Python версии 3.10 или новее.")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from legion_power.i18n import tr
+from legion_power import cli, client, core, i18n
+
+
+def gui():
+    try:
+        import gi
+        if hasattr(gi, "disable_legacy_autoinit"):
+            gi.disable_legacy_autoinit()
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Gtk, Adw
+    except (ImportError, ValueError, AttributeError, OSError):
+        return tr("Проверьте PyGObject, GTK 4 и libadwaita с файлами typelib.")
+    gtk = (Gtk.get_major_version(), Gtk.get_minor_version())
+    adw = (Adw.get_major_version(), Adw.get_minor_version())
+    ready = gtk >= (4, 14) and adw >= (1, 5)
+    return (f"GTK {gtk[0]}.{gtk[1]}, libadwaita {adw[0]}.{adw[1]} — "
+            + (tr("версии подходят") if ready else tr("нужны GTK 4.14+ и libadwaita 1.5+")))
+
+
+def controller(hw, name, guid, modules):
+    if (hw.root / "module" / name).is_dir():
+        return tr("активен")
+    if not (hw.root / "bus/wmi/devices" / guid).is_dir():
+        return tr("интерфейс WMI не виден")
+    if any(modules.glob("kernel/drivers/platform/x86/lenovo/" + name.replace("_", "-") + ".ko*")):
+        return tr("интерфейс WMI и модуль найдены, модуль не загружен")
+    return tr("интерфейс WMI виден, наличие модуля не подтверждено")
+
+
+def platform_names(root, cpuinfo):
+    cpu = core.cpu_vendor(cpuinfo) or "—"
+    vendors = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel"}
+    gpu = {vendors.get(core.optional(device / "vendor"))
+           for device in (root / "bus/pci/devices").glob("*")
+           if core.optional(device / "class").startswith("0x03")}
+    return tr("CPU — {0} · видимые видеокарты — {1}").format(cpu, ', '.join(sorted(gpu - {None})) or '—')
+
+
+def hardware(hw, release, modules):
+    try:
+        state = hw.state()
+    except core.PowerError as error:
+        return [str(error)]
+    # Keep only Lenovo machine type and BIOS ID, never arbitrary DMI strings.
+    info = client.report(state, release)
+    model, bios = info["model"] or "—", info["bios"] or "—"
+    gen = f" · Gen {state.generation}" if state.generation else ""
+    lines = [f"Lenovo {model} · BIOS {bios}{gen}"]
+    for driver, guid in (("lenovo_wmi_gamezone", core.GAMEZONE),
+                         ("lenovo_wmi_other", core.OTHER)):
+        lines.append(f"{driver} — {controller(hw, driver, guid, modules)}")
+    if not state.device or not state.mode:
+        lines.append(tr("Профили GameZone сейчас недоступны. Проверить Custom пока нельзя."))
+    else:
+        mode = tr(core.MODES.get(state.mode, "другой"))
+        choices = ", ".join(tr(core.MODES[key]) for key in state.choices) or tr("нет")
+        lines.append(tr("Профили — {0}. Сейчас — {1}.").format(choices, mode))
+    if state.device and state.mode and not state.profile_writable:
+        lines.append(tr("Переключение профилей запрещено драйвером."))
+    if state.device and "custom" not in state.choices:
+        lines.append(tr("Драйвер не предлагает профиль Custom."))
+    elif not state.editing:
+        lines.append(tr("Для оценки редактирования нужен активный Custom и питание от сети."))
+    for label, keys in (("CPU", (*core.CPU, *core.CROSS)), ("GPU NVIDIA", core.GPU),
+                        (tr("Температурные пороги"), core.THERMAL)):
+        seen = []
+        for key in keys:
+            limit = state.limits.get(key)
+            if not limit:
+                continue
+            source = "DKMS" if limit.source == "extra" else tr("ядро")
+            if limit.preset:
+                source = tr("таблица BIOS")
+            unit = core.unit(key)
+            value = "—" if limit.value is None else f"{limit.value} {unit}"
+            access = tr("редактор доступен") if state.editing and limit.editable else tr("только просмотр")
+            bounds = (tr(" · {0}–{1}, шаг {2} {3}").format(limit.low, limit.high, limit.step, unit)
+                      if None not in (limit.low, limit.high, limit.step) else "")
+            display = core.INTEL_NAMES.get(key, key) if state.vendor == "Intel" else key
+            reason = limit.reason if state.mode not in core.STANDARD else ""
+            seen.append(f"  {display:12} {value:>6}{bounds} · {source} · {access} {reason}".rstrip())
+        lines.extend([label, *seen] if seen else [tr("{0} — лимиты не обнаружены").format(label)])
+    if state.extra:
+        lines.append(tr("Расширение Legion Power подключено."))
+        if state.extra_version == "0.1.0":
+            lines.append(tr(client.UPGRADE_EXTRA))
+        elif state.extra_version == "0.2.0":
+            lines.append(tr("Для чтения оборотов обновите legion-power-extra-dkms до версии 0.3.0."))
+    elif core.extra_supported(model, bios, release):
+        lines.append(tr("Для этой конфигурации предусмотрен дополнительный модуль 0.3.0."))
+    else:
+        lines.append(tr("Модуль legion-power-extra-dkms 0.3.0 для этой конфигурации не подходит."))
+    fans = list((hw.root / "class/hwmon").glob("hwmon*/fan[0-9]*_input"))
+    lines.append(tr("Каналов оборотов hwmon — {0}. Для проверки показаний запустите legion-power monitor.").format(len(fans)))
+    return lines
+
+
+def main():
+    cli.select_language("check-compat")
+    parser = cli.ArgumentParser(description=tr("Проверка возможностей без записи."), allow_abbrev=False)
+    parser.add_argument("--lang", choices=i18n.OPTIONS, help=tr("язык для этого запуска"))
+    parser.add_argument("--json", action="store_true", help=tr("локальный отчёт для деморежима"))
+    args = parser.parse_args()
+    release = os.uname().release
+    if args.json:
+        try:
+            data = client.report(core.Hardware().state(), release)
+        except (core.PowerError, OSError) as exc:
+            sys.exit(str(exc))
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+        return
+    version = re.match(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", release)
+    print(tr("Legion Power · проверка без записи"))
+    print(f"Linux {version[0] if version else '—'} · Python {sys.version_info.major}.{sys.version_info.minor}")
+    print(platform_names(Path("/sys"), Path("/proc/cpuinfo")))
+    print(gui())
+    for path in ("/usr/bin/pkexec", "/usr/sbin/modprobe"):
+        print(path, tr("— найден") if os.access(path, os.X_OK) else tr("— не найден"))
+    print(*hardware(core.Hardware(), release, Path("/lib/modules") / release), sep="\n")
+    print(tr("Проверка не загружает драйверы и не подтверждает запись в прошивку."))
+
+
+if __name__ == "__main__":
+    main()

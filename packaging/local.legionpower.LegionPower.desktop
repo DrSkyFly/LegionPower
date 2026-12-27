@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Legion Power
+GenericName=Lenovo power profiles
+GenericName[ru]=Профили питания Lenovo
+Comment=Switch Lenovo Legion profiles and adjust CPU and GPU power limits
+Comment[ru]=Переключение режимов Lenovo Legion и настройка мощности процессора и видеокарты
+Exec=/usr/bin/legion-power gui
+Icon=local.legionpower.LegionPower
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=Lenovo;Legion;Custom;TDP;TGP;PPT;CPU;GPU;
+Keywords[ru]=Lenovo;Legion;Custom;TDP;TGP;PPT;CPU;GPU;питание;профиль;мощность;
+StartupNotify=true

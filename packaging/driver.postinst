@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    /usr/lib/dkms/common.postinst legion-power-extra 0.3.0 /usr/share/legion-power "" "${2:-}"
+fi

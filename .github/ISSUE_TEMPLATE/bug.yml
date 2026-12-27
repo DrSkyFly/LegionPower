@@ -1,0 +1,35 @@
+name: Ошибка / Bug report
+description: Сообщить о сбое / Report unexpected behavior
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Для уязвимостей используйте [закрытый отчёт](https://github.com/DrSkyFly/LegionPower/security/advisories/new).
+        For security issues use [private reporting](https://github.com/DrSkyFly/LegionPower/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения и пакет / Version and package
+      placeholder: 0.5.0 DEB
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Код модели, BIOS, дистрибутив и ядро / Machine type, BIOS, distribution and kernel
+      placeholder: 82WM, LPCN62WW, Ubuntu 26.04, Linux 7.0
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Шаги, ожидаемый и фактический результат / Steps, expected and actual behavior
+      description: Укажите активный профиль и питание. Include the active profile and power source.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Приватность / Privacy
+      options:
+        - label: Я убрал личные данные, серийные номера и ключи. I removed personal data, serial numbers and keys.
+          required: true

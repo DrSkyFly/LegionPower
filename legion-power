@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+from pathlib import Path
+import sys
+
+base = Path(__file__).resolve().parent
+sys.path.insert(0, str(base / "../lib/legion-power" if base == Path("/usr/bin") else base))
+
+from legion_power.cli import main
+
+sys.exit(main())

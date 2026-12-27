@@ -1,0 +1,45 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 adwaita-icon-theme \
+            fonts-dejavu-core xvfb xauth imagemagick desktop-file-utils \
+            dpkg-dev build-essential xz-utils
+      - name: Unit tests and driver simulation
+        run: |
+          /usr/bin/python3 -B -m unittest -v
+          ./tests/check-driver
+      - name: GTK on a virtual display
+        run: ./tests/check-ui
+      - name: Build and verify DEB and portable packages
+        run: |
+          ./tools/build-debs
+          ./tools/build-linux
+          (cd dist && sha256sum --check SHA256SUMS)
+          (cd dist/linux && sha256sum --check SHA256SUMS)
+          tmp="$(mktemp -d)"
+          tar -xf dist/linux/legion-power-*.tar.xz -C "$tmp" --strip-components=1
+          "$tmp/legion-power" --lang en demo intel-10 --text
+          "$tmp/legion-power" --lang ru demo amd-8 --text
+          dpkg-deb -x dist/legion-power_*_all.deb "$tmp/deb"
+          diff -r --exclude=__pycache__ legion_power "$tmp/deb/usr/lib/legion-power/legion_power"

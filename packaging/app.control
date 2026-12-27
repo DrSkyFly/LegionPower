@@ -1,0 +1,12 @@
+Package: legion-power
+Version: 0.5.0
+Architecture: all
+Section: admin
+Priority: optional
+Maintainer: Legion Power <admin@drskyfly.github.io>
+Homepage: https://github.com/DrSkyFly/LegionPower
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.14), gir1.2-adw-1 (>= 1.5), pkexec, kmod
+Description: Lenovo Legion power profile and Custom limit controller
+ GTK and command line tools for Lenovo GameZone and Lenovo WMI Other.
+ Displays profile limits, adjusts CPU and GPU power and thermal thresholds
+ in Custom, monitors sensor readings and supports offline reports and a demo.

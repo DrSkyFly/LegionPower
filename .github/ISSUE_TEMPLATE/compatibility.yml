@@ -1,0 +1,33 @@
+name: Совместимость / Compatibility
+description: Результаты на реальном Legion / Report a Legion laptop
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Код модели и версия BIOS / Machine type and BIOS version
+      description: Без серийного номера. Omit serial numbers.
+      placeholder: 82WM, LPCN62WW
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Дистрибутив, ядро, версия приложения / Distribution, kernel and app version
+    validations:
+      required: true
+  - type: textarea
+    id: findings
+    attributes:
+      label: Что доступно и что проверено / Available features and actual tests
+      description: |
+        Достаточно чтения через ./tools/check-compat. Не запускайте probe и не прикладывайте дампы.
+        Read-only ./tools/check-compat is enough. Do not run probe or attach firmware dumps.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Приватность / Privacy
+      options:
+        - label: Я убрал личные данные и идентификаторы. I removed personal data and identifiers.
+          required: true

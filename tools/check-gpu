@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -I
+"""Optional live 82WM test, specifically for the saved 65 W configuration."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, "/usr/lib/legion-power")
+from legion_power import client
+from legion_power.core import Hardware, PowerError
+
+if os.geteuid() == 0:
+    sys.exit("Запустите без sudo для проверки авторизации Polkit.")
+
+
+def run():
+    path = Path(__file__).resolve().parent.parent / ".local"
+    path.mkdir(mode=0o700, exist_ok=True)
+    with (path / "probe-gpu.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Проверка уже запущена.")
+            return
+        previous = list(path.glob("gpu-check.*"))
+        for item in previous:
+            if "Прошивка подтвердила cTGP" in item.read_text():
+                print("Успешная проверка уже выполнена. Повторная запись не требуется.")
+                return
+        check(path)
+
+
+def check(path):
+    hw = Hardware()
+    state = hw.state()
+    if (state.model != "82WM" or state.bios != "LPCN62WW" or not state.extra or
+            state.mode != "custom" or not state.ac or state.values().get("ctgp") != 65
+            or state.limits["ctgp"].step != 5):
+        raise PowerError("Требуется исходный профиль Custom на 82WM, сеть и cTGP 65 Вт с шагом 5 Вт.")
+    payload = client.request(state, "probe", {"ctgp": 60})
+    with tempfile.NamedTemporaryFile("w", dir=path, prefix="gpu-check.", delete=False) as report:
+        def entry(message):
+            print(message, flush=True)
+            print(message, file=report, flush=True)
+        entry("До проверки " + json.dumps(state.values(), sort_keys=True))
+        try:
+            client.send(payload)
+            after = hw.state()
+            entry("После проверки " + json.dumps(after.values(), sort_keys=True))
+            if after.mode != "custom" or after.values() != state.values():
+                raise PowerError("Показания отличаются. Проверьте текущий профиль и лимиты.")
+        except (OSError, PowerError) as exc:
+            entry(str(exc))
+            raise
+        entry("Прошивка подтвердила cTGP 65 → 60 → 65 Вт. Профиль Custom и прочие лимиты сохранены.")
+
+
+try:
+    run()
+except (OSError, PowerError) as exc:
+    sys.exit(str(exc))

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>Legion Power</vendor>
+  <action id="local.legionpower.control">
+    <description>Manage Lenovo power profiles and Custom limits</description>
+    <description xml:lang="ru">Управление питанием Lenovo Legion</description>
+    <message>Authenticate to manage Lenovo power profiles, drivers or power limits.</message>
+    <message xml:lang="ru">Для управления профилями, драйверами и лимитами Lenovo подтвердите права администратора.</message>
+    <icon_name>local.legionpower.LegionPower</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/legion-power/legion_power/core.py</annotate>
+  </action>
+</policyconfig>

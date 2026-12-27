@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none GSETTINGS_BACKEND=memory
+export GDK_DISABLE=gl,vulkan GIO_USE_VFS=local GTK_USE_PORTAL=0
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
+export XDG_RUNTIME_DIR
+XDG_RUNTIME_DIR="$(mktemp -d)"
+export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR"
+xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' /usr/bin/python3 -m tests.check_ui

@@ -1,0 +1,27 @@
+# Изменения · Changelog
+
+## [0.5.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.5.0)
+
+Первый публичный выпуск. Содержит приложение 0.5.0 и отдельный модуль 0.3.0 для 82WM с BIOS LPCN62WW и ядром 7.0.x.
+
+- Добавлены русский и английский языки с переключением в открытом окне и выбором языка для одного запуска через `--lang`.
+- Черновики Custom и история графиков сохраняются при смене языка.
+- Переведены интерфейс, терминал, сообщения проверки параметров и утилита совместимости.
+- Добавлены два руководства, реальные снимки в тёмной теме, сборка для DEB, RPM и Arch, переносимый архив и контрольные суммы.
+
+First public release. Includes application 0.5.0 and optional module 0.3.0 for 82WM with LPCN62WW and Linux 7.0.x.
+
+- Switch between English and Russian in the window or use `--lang` for one launch.
+- Keep Custom drafts and graph history when switching languages.
+- Localized the GUI, CLI, validation messages and compatibility tool.
+- Added bilingual guides, real dark-theme screenshots, DEB, RPM, Arch, portable builds and checksums.
+
+## До первого публичного релиза · Earlier local builds
+
+| Версия / Version | Изменение | Change |
+|---|---|---|
+| 0.4.1 | Скрытие отсутствующих датчиков и пустых графиков | Hide missing sensors and empty graphs |
+| 0.4.0 | Живой мониторинг, история за минуту, тахометры в DKMS 0.3.0 | Live monitoring, one minute of history and tachometers in DKMS 0.3.0 |
+| 0.3.0 | Мгновенная смена профиля, температура, просмотр штатных лимитов, sudo и Polkit | Immediate profile switching, thermal thresholds, preset limits, sudo and Polkit |
+| 0.2.0 | Определение возможностей Gen 8–10, автономные примеры AMD и Intel | Capability discovery for Gen 8–10 and offline AMD and Intel examples |
+| 0.1.x | Профили, лимиты Custom, сохранение и восстановление | Profiles, Custom limits, backup and restore |
