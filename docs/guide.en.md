@@ -29,9 +29,23 @@ Select **EN / RU** at the top left. The default uses the system language, fallin
 
 Standard profiles are read only. The app distinguishes firmware presets from limits reported by a running driver. On battery or under load, actual limits and measured consumption may differ from both.
 
+## Start from a factory profile
+
+In Custom, choose **Quiet**, **Balanced** or **Performance** from **Start from** and click **Copy**. This fills the draft while keeping Custom active. Review power limits and thermal thresholds, make any edits, then click **Apply** to write them or **Revert** to restore the current readings.
+
+The count shows how many editable values can be copied. Missing values and those outside the Custom range or step leave existing edits intact. The selector is hidden when no profile data is available. Copying a profile leaves the fans alone.
+
+## Fan control
+
+On **82WM with LPCN62WW and Linux 7.0.x**, install **legion-power-extra-dkms 0.4.0** and connect AC power. In Custom, click **Set fans to full speed** at the bottom of the window. Click **Full speed · Restore auto** to return control to the firmware. These actions take effect immediately and preserve pending edits, power limits and fan curves. Check actual RPM on the **Monitoring** tab. Both fans take a moment to change speed.
+
+Use the same button to restore automatic control before leaving Custom. **Revert** only discards draft edits. The fan button is hidden if the firmware switch is unavailable. The CLI commands are `legion-power fans max` and `legion-power fans auto`. Add `--dry-run` to validate an action without writing.
+
 ## Monitoring
 
 Open **Monitoring** with **Alt+2**. Return to **Power** with **Alt+1**. Sampling runs about once a second while the tab is visible and the window is not minimized. The graph holds up to one minute of data in memory. Hover over a point for the values at that time. The buttons next to the time pause sampling and clear graph history.
+
+When available, **CCD1** and **CCD2** show individual chiplet temperatures to the right of the main CPU temperature. Each reading disappears independently if its sensor stops responding.
 
 ![Live temperatures and fan speeds](screenshots/monitor-en.png)
 
@@ -51,7 +65,7 @@ Open **Monitoring** with **Alt+2**. Return to **Power** with **Alt+1**. Sampling
 | `cross`, `spl_cl`, `sppt_cl`, `fppt_cl`, `ipl_cl` | CPU power when the GPU is also under load. |
 | `ctgp`, `bpl` | Configurable and base GPU power limits. |
 | `boost`, `gpu_to_cpu` | Power shared from CPU to GPU or in the opposite direction. |
-| `offset` | Target power offset on AC. |
+| `offset` | CPU power threshold that triggers GPU power adjustments on AC. Use cTGP for the GPU power limit. |
 | `cpu_temp`, `gpu_temp` | Thermal thresholds in °C at which firmware may reduce power. Other limits may take effect first. |
 
 Power values are in watts. Use the supported ranges for your machine. Adding the settings together does not predict actual power draw.
@@ -79,13 +93,13 @@ Launch the GUI as a regular user. The system package installs a privileged helpe
 
 ### Optional module for 82WM
 
-Use this package **only if all three checks match**. Run `./tools/check-compat` and look for model `82WM`, BIOS `LPCN62WW` and Linux `7.0.x`. If the module is already installed at version 0.3.0, only the app needs an update.
+Use this package **only if all three checks match**. Run `./tools/check-compat` and look for model `82WM`, BIOS `LPCN62WW` and Linux `7.0.x`. If the module is already installed at version 0.4.0, only the app needs an update.
 
-Download the [application and optional DKMS package](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.5.0) into one directory. Verify their hashes against `SHA256SUMS`. With Secure Boot enabled the DKMS signing key must be enrolled. See [Ubuntu's Secure Boot documentation](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/).
+Download the [application and optional DKMS package](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.0) into one directory. Verify their hashes against `SHA256SUMS`. With Secure Boot enabled the DKMS signing key must be enrolled. See [Ubuntu's Secure Boot documentation](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/).
 
 ```sh
 sudo apt install dkms build-essential "linux-headers-$(uname -r)"
-sudo apt install ./legion-power_0.5.0_all.deb ./legion-power-extra-dkms_0.3.0_all.deb
+sudo apt install ./legion-power_0.6.0_all.deb ./legion-power-extra-dkms_0.4.0_all.deb
 legion-power driver
 legion-power status
 ```

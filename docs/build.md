@@ -7,7 +7,7 @@
 ## Исходники релиза
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
+git clone --branch v0.6.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
 cd LegionPower
 ```
 
@@ -28,14 +28,14 @@ sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 pkexec kmod 
 (cd dist && sha256sum --check SHA256SUMS)
 ```
 
-Скрипт собирает два файла. Для обычной установки или обновления нужен `dist/legion-power_0.5.0_all.deb`.
+Скрипт собирает два файла. Для обычной установки или обновления нужен `dist/legion-power_0.6.0_all.deb`.
 
 ```sh
-sudo apt install ./dist/legion-power_0.5.0_all.deb
+sudo apt install ./dist/legion-power_0.6.0_all.deb
 legion-power status
 ```
 
-Второй пакет содержит исходники модуля DKMS 0.3.0 только для 82WM с BIOS LPCN62WW и ядром 7.0.x. DKMS компилирует модуль при установке. Сборка DEB не устанавливает и не загружает его. [Инструкция для 82WM](compatibility.md#особый-случай-82wm)
+Второй пакет содержит исходники модуля DKMS 0.4.0 только для 82WM с BIOS LPCN62WW и ядром 7.0.x. DKMS компилирует модуль при установке. Сборка DEB не устанавливает и не загружает его. [Инструкция для 82WM](compatibility.md#особый-случай-82wm)
 
 ## Fedora
 
@@ -43,7 +43,7 @@ legion-power status
 sudo dnf install git bash coreutils tar xz desktop-file-utils rpm-build
 ./tools/build-linux --rpm
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo dnf install ./dist/linux/legion-power-0.5.0-1.noarch.rpm
+sudo dnf install ./dist/linux/legion-power-0.6.0-1.noarch.rpm
 ```
 
 ## Arch Linux
@@ -52,14 +52,14 @@ sudo dnf install ./dist/linux/legion-power-0.5.0-1.noarch.rpm
 sudo pacman -S --needed base-devel git desktop-file-utils libarchive xz zstd
 ./tools/build-linux --arch
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo pacman -U ./dist/linux/legion-power-0.5.0-1-any.pkg.tar.zst
+sudo pacman -U ./dist/linux/legion-power-0.6.0-1-any.pkg.tar.zst
 ```
 
 Сборка выполняется через `makepkg`. Зависимости приложения устанавливаются менеджером пакетов при установке готового файла.
 
 ## Переносимый архив
 
-Понадобятся Bash, GNU tar, coreutils, xz и `desktop-file-validate` из desktop-file-utils. Команда `./tools/build-linux` создаёт `dist/linux/legion-power-0.5.0.tar.xz`. Варианты с `--rpm` и `--arch` также создают архив.
+Понадобятся Bash, GNU tar, coreutils, xz и `desktop-file-validate` из desktop-file-utils. Команда `./tools/build-linux` создаёт `dist/linux/legion-power-0.6.0.tar.xz`. Варианты с `--rpm` и `--arch` также создают архив.
 
 Для просмотра прямо из исходников достаточно `./legion-power --lang ru status` или `./legion-power demo amd-8`. Для записи на ноутбук требуется установленный системный обработчик.
 
@@ -72,3 +72,5 @@ sudo pacman -U ./dist/linux/legion-power-0.5.0-1-any.pkg.tar.zst
 - `./tools/build-release` собирает все форматы на одном компьютере с инструментами DEB, RPM и Arch. Для сверки дополнительно нужны `rpmkeys`, `rpm2cpio`, `cpio` и `bsdtar`. Скрипт проверяет файлы через `./tests/check-packages` и помещает пять пакетов и общий список SHA256SUMS в `dist/release/`. Перед публикацией проверьте список файлов, версию и контрольные суммы.
 
 `legion-power probe`, `tools/check-gpu` и запуск `tools/install-and-check` без параметров выполняют аппаратные проверки с записью. Не используйте их для обычной сборки или проверки совместимости.
+
+Для отдельной проверки на совместимом 82WM после обновления есть `./tools/check-fans`. Эта команда **включает максимум на шесть секунд** и возвращает автоматику через тот же системный обработчик. Во время проверки оставьте питание от сети и Custom. Запускайте только если согласны на эту запись. Локальный отчёт остаётся в `.local/`.

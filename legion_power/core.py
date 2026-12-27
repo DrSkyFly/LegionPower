@@ -9,9 +9,10 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -178,6 +179,10 @@ class State:
     profile_writable: bool = True
     simulated: bool = False
     extra_version: str = ""
+    # Presets are read-only sources for the editor. Fan policy is a separate
+    # operation and never a member of the power limits or saved snapshots.
+    presets: dict[str, dict[str, int]] = field(default_factory=dict)
+    fan_full_speed: bool | None = None
 
     @property
     def generation(self) -> int | None:
@@ -254,6 +259,35 @@ class Hardware:
         return self.extra.is_dir() and extra_supported(optional(self.dmi / "product_name"),
                                                        optional(self.dmi / "bios_version"), self.release)
 
+    def presets(self, choices, limits) -> dict[str, dict[str, int]]:
+        """Only explicit per-profile values, never an inactive mode's current_value."""
+        extra = self.extra_enabled()
+        result = {}
+        for mode, filename in STANDARD.items():
+            if mode not in choices:
+                continue
+            values = {}
+            for key, limit in limits.items():
+                if not limit.editable:
+                    continue
+                directory = (self.extra / ATTRS[key] if extra and key in EXTRA_PROFILES
+                             else limit.path)
+                path = directory / filename
+                if directory.is_symlink() or path.is_symlink() or not path.is_file():
+                    continue
+                value = integer(path)
+                if limit.accepts(value):
+                    values[key] = value
+            if values:
+                result[mode] = values
+        return result
+
+    def fan_mode(self) -> bool | None:
+        path = self.extra / "fan_full_speed"
+        if self.extra.is_symlink() or not self.extra_enabled() or not root_writable(path):
+            return None
+        return {"0": False, "1": True}.get(optional(path))
+
     def limits(self, mode: str) -> dict[str, Limit]:
         native = self.native_attributes()
         extra = self.extra_enabled()
@@ -309,6 +343,9 @@ class Hardware:
         choices = optional(dev / "choices").split() if dev else []
         ac = self.on_ac()
         limits = self.limits(mode)
+        custom = mode == "custom" and mode in choices
+        presets = self.presets(choices, limits) if custom else {}
+        fan = self.fan_mode() if custom else None
         if dev and mode != optional(dev / "profile"):
             raise PowerError(_text("Профиль изменился во время чтения. Обновите показания.",
                                    "The profile changed while reading. Refresh the values."))
@@ -324,7 +361,8 @@ class Hardware:
                      can_load=not dev and (wmi / GAMEZONE).is_dir() and not (wmi / GAMEZONE / "driver").exists(),
                      extra=extra, extra_version=version if re.fullmatch(r"\d+\.\d+\.\d+", version) else "",
                      vendor=self.vendor, can_load_other=load_other,
-                     profile_writable=bool(dev and root_writable(dev / "profile")))
+                     profile_writable=bool(dev and root_writable(dev / "profile")),
+                     presets=presets, fan_full_speed=fan)
 
     def write(self, path: Path, value: str) -> None:
         data = (value + "\n").encode("ascii")
@@ -369,6 +407,46 @@ class Hardware:
             if optional(path) != target:
                 raise PowerError(_text("После переключения профиль снова изменился. Проверьте службы питания.",
                                        "The profile changed again after switching. Check the power management services."))
+
+    def set_fan_mode(self, state: State, enabled: bool) -> None:
+        check_fan_request(state, enabled)
+        self.require_custom(state.device)
+        if self.fan_mode() is not state.fan_full_speed:
+            raise PowerError(_text("Режим вентиляторов изменился. Обновите показания.",
+                                   "Fan mode changed. Refresh the readings."))
+        path = self.extra / "fan_full_speed"
+        target = "1" if enabled else "0"
+        self.write(path, target)
+        self.verify(path, target)
+        after = self.state()
+        if (after.fan_full_speed is not enabled or after.mode != state.mode or
+                after.layout() != state.layout() or after.values() != state.values()):
+            raise PowerError(_text("Проверьте режим вентиляторов, профиль и лимиты. Данные изменились.",
+                                   "Readings changed. Check the fan mode, profile and limits."))
+
+    def probe_fans(self, state: State) -> None:
+        """One authorization, one lock and a fixed interval, even if the client exits."""
+        check_fan_request(state, True)
+        if self.fan_mode() is not False:
+            raise PowerError(_text("Для проверки нужен автоматический режим.",
+                                   "The test requires automatic fan control."))
+        blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGHUP, signal.SIGTERM})
+        try:
+            try:
+                self.set_fan_mode(state, True)
+                time.sleep(6)
+            finally:
+                # Restore only this flag. A failed write may have taken effect.
+                self.require_custom(state.device)
+                if self.fan_mode() is not False:
+                    path = self.extra / "fan_full_speed"
+                    self.write(path, "0")
+                    self.verify(path, "0")
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+        if self.state() != state:
+            raise PowerError(_text("После проверки изменились показания Custom. Проверьте режим вентиляторов.",
+                                   "Custom readings changed after the test. Check the fan mode."))
 
     def apply(self, state: State, changes: dict[str, int], *, probe=False) -> None:
         plan = plan_limits(state, changes)
@@ -452,6 +530,16 @@ class Hardware:
                              + " / ".join(errors))
 
 
+def check_fan_request(state: State, enabled: bool) -> None:
+    if type(enabled) is not bool or type(state.fan_full_speed) is not bool:
+        raise PowerError(_text("Управление вентиляторами недоступно.", "Fan control is unavailable."))
+    if not state.editing:
+        raise PowerError(_text("Для управления вентиляторами подключите питание и выберите Custom.",
+                               "Connect AC power and select Custom to control the fans."))
+    if state.fan_full_speed is enabled:
+        raise PowerError(_text("Этот режим вентиляторов уже включён.", "This fan mode is already active."))
+
+
 def plan_limits(state: State, changes: dict[str, int]) -> dict[str, int]:
     if not state.device or state.mode != "custom" or "custom" not in state.choices:
         raise PowerError(_text("Сначала включите профиль Custom.", "Switch to Custom first."))
@@ -506,6 +594,10 @@ def execute(hw: Hardware, request: dict) -> None:
     op, data = request["operation"], request["data"]
     if op == "profile" and type(data) is str:
         hw.switch(state, data)
+    elif op == "fan":
+        hw.set_fan_mode(state, data)
+    elif op == "fan-probe" and data is None:
+        hw.probe_fans(state)
     elif op in ("limits", "probe"):
         hw.apply(state, data, probe=op == "probe")
     elif op == "load" and data is None and state.can_connect():

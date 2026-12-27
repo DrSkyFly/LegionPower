@@ -1,6 +1,7 @@
 """GTK frontend. All firmware operations run off the main loop."""
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import re
 import threading
@@ -50,6 +51,9 @@ STYLE = b"""
 .power-note { padding: 11px 16px; }
 .power-model { font-size: 0.94em; }
 .power-apply { padding-left: 20px; padding-right: 20px; }
+.power-preset { margin-top: 4px; }
+.power-fans-on { color: var(--accent-color); background: alpha(var(--accent-bg-color),0.17);
+                 box-shadow: inset 0 0 0 1px var(--accent-bg-color); }
 .power-menu { padding: 6px; }
 .power-menu button { padding: 9px 12px; }
 """
@@ -177,7 +181,9 @@ class Window(Adw.ApplicationWindow):
         self.state = None
         self.changes = {}
         self.draft = None
-        self.queued_profile = None
+        self.queued_action = None
+        self.base_mode = "balanced"
+        self.preset_choice = self.copy_button = None
         self.readings = {}
         self.metrics = {}
         self.busy = False
@@ -227,6 +233,9 @@ class Window(Adw.ApplicationWindow):
         self.main.add_top_bar(self.tabs)
         self.bottom = bottom = box(False, 10)
         bottom.add_css_class("power-footer")
+        self.fan_button = button("", "", self.toggle_fans)
+        self.fan_button.set_visible(False)
+        bottom.append(self.fan_button)
         self.progress = Gtk.Spinner()
         bottom.append(self.progress)
         self.status = label(tr("Чтение параметров…"), hexpand=True, wrap=True)
@@ -371,11 +380,12 @@ class Window(Adw.ApplicationWindow):
                 return
             if not automatic:
                 self.set_busy(False)
-            queued, self.queued_profile = self.queued_profile, None
+            queued, self.queued_action = self.queued_action, None
             if problem:
                 self.reflect_profile()
                 self.stale = True
                 self.body.set_sensitive(False)
+                self.fan_button.set_sensitive(False)
                 self.apply.set_sensitive(False)
                 self.menu.set_sensitive(False)
                 self.message(problem + tr(" Нажмите «Обновить»."), True)
@@ -386,14 +396,27 @@ class Window(Adw.ApplicationWindow):
                     return
                 if queued and state == self.state:
                     self.body.set_sensitive(True)
-                    self.write("profile", queued)
+                    self.sync()
+                    self.write(*queued)
                     return
-                if state == self.state and readings == self.readings:
+                # The fan switch is independent of the displayed limits, even
+                # when changed outside this window while a draft is open.
+                if (readings == self.readings and self.state is not None
+                        and state == replace(self.state, fan_full_speed=state.fan_full_speed)):
+                    self.state = state
+                    if queued:
+                        self.body.set_sensitive(True)
+                        self.reflect_profile()
+                        self.sync()
+                        self.message(tr("Показания изменились. Повторите действие."), True)
+                    else:
+                        self.sync_fans()
                     return
                 if self.changes:
                     self.reflect_profile()
                     self.stale = True
                     self.body.set_sensitive(False)
+                    self.fan_button.set_sensitive(False)
                     self.apply.set_sensitive(False)
                     self.menu.set_sensitive(False)
                     self.message(tr("Профиль, питание или лимиты изменились. Обновите показания."), True)
@@ -405,8 +428,8 @@ class Window(Adw.ApplicationWindow):
             self.changes.clear()
             self.rebuild()
             self.restore_draft()
-            if queued and queued != state.mode:
-                self.message(tr("Показания изменились. Выберите профиль ещё раз."), True)
+            if queued:
+                self.message(tr("Показания изменились. Повторите действие."), True)
             if error:
                 self.message(error, True)
             if notice:
@@ -420,7 +443,7 @@ class Window(Adw.ApplicationWindow):
         self.progress.set_visible(busy)
         self.progress.set_spinning(busy)
         self.refresh.set_sensitive(not busy)
-        for widget in (self.body, self.menu, self.reset, self.apply):
+        for widget in (self.body, self.menu, self.reset, self.apply, self.fan_button):
             widget.set_sensitive(not busy)
         if busy:
             self.message(text)
@@ -507,6 +530,85 @@ class Window(Adw.ApplicationWindow):
                 rows.append((key, name, abbr, f"{limit.value} {unit(key)}"))
             self.reading_group(title, rows, model)
 
+    def build_presets(self):
+        state = self.state
+        self.base_modes = [m for m in state.choices if m in STANDARD]
+        available = [m for m in self.base_modes if state.presets.get(m)]
+        if not available:
+            return
+        if self.base_mode not in available:
+            self.base_mode = available[0]
+        bar = box(False, 9)
+        bar.add_css_class("power-preset")
+        title = tr("Взять за основу")
+        bar.append(label(title, "power-name"))
+        choice = self.preset_choice = Gtk.DropDown.new_from_strings([tr(MODES[m]) for m in self.base_modes])
+        choice.set_selected(self.base_modes.index(self.base_mode))
+        choice.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        choice.set_tooltip_text(tr("Выбор здесь не переключает активный профиль."))
+        bar.append(choice)
+        self.copy_button = button(tr("Скопировать"), "", self.copy_preset)
+        bar.append(self.copy_button)
+        self.preset_hint = label("", "dim-label", "caption", hexpand=True)
+        self.preset_hint.set_xalign(1)
+        self.preset_hint.set_ellipsize(Pango.EllipsizeMode.END)
+        bar.append(self.preset_hint)
+        self.body.append(bar)
+        choice.connect("notify::selected", self.select_preset)
+        self.select_preset(choice)
+
+    def select_preset(self, choice, *_):
+        index = choice.get_selected()
+        if choice != self.preset_choice or index >= len(self.base_modes):
+            return
+        self.base_mode = self.base_modes[index]
+        count = len(self.state.presets.get(self.base_mode, {}))
+        self.copy_button.set_sensitive(bool(count and self.can_edit()))
+        if count:
+            hint = tr("Из BIOS · {0} из {1}").format(count, len(self.state.values()))
+            tip = tr("Перенести доступные лимиты и пороги в Custom. Запись произойдёт только после «Применить».")
+        else:
+            hint = tr("Нет данных BIOS")
+            tip = tr("Для этого профиля нет доступных значений BIOS.")
+        self.preset_hint.set_text(hint)
+        self.preset_hint.set_tooltip_text(tip)
+        self.copy_button.set_tooltip_text(tip)
+
+    def copy_preset(self):
+        if self.busy or self.monitor.active or not self.can_edit():
+            return
+        try:
+            changes = client.copy_profile(self.state, self.base_mode, self.changes)
+        except PowerError as exc:
+            self.message(str(exc), True)
+            return
+        self.show_preview(changes)
+        if len(self.state.presets[self.base_mode]) < len(self.state.values()):
+            self.toast(tr("Скопированы только доступные параметры. Остальные оставлены без изменений."))
+        else:
+            self.toast(tr("Проверьте значения и нажмите «Применить»") if changes else tr("Значения уже установлены"))
+
+    def sync_fans(self):
+        state = self.state
+        visible = state.mode == "custom" and state.fan_full_speed is not None
+        self.fan_button.set_visible(visible)
+        self.fan_button.set_sensitive(visible and self.can_edit() and not self.busy)
+        if not visible:
+            return
+        if state.fan_full_speed:
+            self.fan_button.add_css_class("power-fans-on")
+            self.fan_button.set_label(tr("Максимум · Вернуть авто"))
+            tip = tr("Вентиляторы работают на максимуме. Нажмите, чтобы сразу вернуть автоматическое управление.")
+        else:
+            self.fan_button.remove_css_class("power-fans-on")
+            self.fan_button.set_label(tr("Вентиляторы на максимум"))
+            tip = tr("Сразу включить максимальные обороты обоих вентиляторов. Правки лимитов останутся в окне.")
+        self.fan_button.set_tooltip_text(tip if state.ac is True else tr("Подключите блок питания."))
+
+    def toggle_fans(self):
+        if self.can_edit() and self.state.fan_full_speed is not None:
+            self.write("fan", not self.state.fan_full_speed)
+
     def rebuild(self):
         state = self.state
         while child := self.body.get_first_child():
@@ -514,6 +616,7 @@ class Window(Adw.ApplicationWindow):
         self.modes.clear()
         self.rows.clear()
         self.metrics.clear()
+        self.preset_choice = self.copy_button = None
         self.cards = []
         identity = [state.product or state.model, state.vendor]
         if state.generation and f"Gen {state.generation}" not in state.product:
@@ -577,6 +680,7 @@ class Window(Adw.ApplicationWindow):
             if "custom" not in state.choices:
                 self.note(tr("Драйвер не предлагает профиль Custom."))
         elif state.device and state.mode == "custom" and "custom" in state.choices:
+            self.build_presets()
             if state.ac is not True:
                 self.note(tr("Подключите блок питания, чтобы менять лимиты в Custom."))
             if not state.limits and not state.can_connect():
@@ -632,14 +736,17 @@ class Window(Adw.ApplicationWindow):
             return
         try:
             values = client.load(path, self.state) if path else defaults(self.state)
-            self.changes = plan_limits(self.state, values)
-            for key, row in self.rows.items():
-                if row.limit.editable:
-                    row.set_value(values.get(key, row.limit.value))
-            self.sync()
+            self.show_preview(plan_limits(self.state, values))
             self.toast(tr("Проверьте значения и нажмите «Применить»") if self.changes else tr("Значения уже установлены"))
         except (OSError, PowerError) as exc:
             self.message(str(exc), True)
+
+    def show_preview(self, changes):
+        self.changes = changes
+        for key, row in self.rows.items():
+            if row.limit.editable:
+                row.set_value(changes.get(key, row.limit.value))
+        self.sync()
 
     def on_change(self, key, value):
         if value == self.state.limits[key].value:
@@ -655,10 +762,6 @@ class Window(Adw.ApplicationWindow):
             return
         if self.busy or self.stale or not widget.get_sensitive():
             self.reflect_profile()
-            return
-        if self.reading:
-            self.queued_profile = key
-            self.body.set_sensitive(False)
             return
         self.write("profile", key)
 
@@ -691,6 +794,7 @@ class Window(Adw.ApplicationWindow):
 
     def sync(self):
         state = self.state
+        self.sync_fans()
         dirty = bool(self.changes)
         for key, choice in self.modes.items():
             supported = state.profile_writable and key in state.choices
@@ -760,17 +864,26 @@ class Window(Adw.ApplicationWindow):
         if self.monitor.active or self.busy or self.stale:
             return
         if self.reading:
-            self.toast(tr("Идёт чтение. Повторите после обновления."))
+            if op in ("profile", "fan") and not self.queued_action:
+                self.queued_action = op, data
+                self.body.set_sensitive(False)
+                self.fan_button.set_sensitive(False)
+                self.apply.set_sensitive(False)
+                self.reset.set_sensitive(False)
+            else:
+                self.toast(tr("Идёт чтение. Повторите после обновления."))
             return
         try:
             payload = client.request(self.state, op, data)
-            if not self.state.simulated:
+            if not self.state.simulated and op != "fan":
                 client.preserve(self.state, payload)
         except (PowerError, OSError) as exc:
             self.reflect_profile()
             self.message(str(exc), True)
             return
         message = tr("Переключение на «{0}»…").format(tr(MODES[data])) if op == "profile" else tr("Проверка изменений…")
+        if op == "fan":
+            message = tr("Переключение вентиляторов…")
         self.set_busy(True, tr("Обновление примера…") if self.state.simulated else message)
 
         def done(_, error):
@@ -779,6 +892,14 @@ class Window(Adw.ApplicationWindow):
                 self.reflect_profile()
                 self.sync()
                 self.message(error, True)
+                self.fetch(automatic=True)
+                return
+            if op == "fan":
+                # The helper already verified the dedicated switch. Keep all
+                # spin buttons, even unfinished edits, and validate on refresh.
+                self.state = replace(self.state, fan_full_speed=data)
+                self.sync()
+                self.toast(tr("Вентиляторы — максимум") if data else tr("Вентиляторы — авто"))
                 self.fetch(automatic=True)
                 return
             if op == "profile" and self.state.mode == "custom" and self.changes:

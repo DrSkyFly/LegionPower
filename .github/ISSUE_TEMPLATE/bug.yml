@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Версия приложения и пакет / Version and package
-      placeholder: 0.5.0 DEB
+      placeholder: 0.6.0 DEB
     validations:
       required: true
   - type: input

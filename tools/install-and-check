@@ -40,7 +40,7 @@ if [[ ${1:-} == --upgrade ]]; then
     fi
 fi
 echo "Установка Legion Power и модуля DKMS. Автозагрузка GameZone останется без изменений."
-/usr/bin/sudo /usr/bin/dpkg -i dist/legion-power_0.5.0_all.deb dist/legion-power-extra-dkms_0.3.0_all.deb
+/usr/bin/sudo /usr/bin/dpkg -i dist/legion-power_0.6.0_all.deb dist/legion-power-extra-dkms_0.4.0_all.deb
 if [[ ${1:-} == --upgrade ]]; then
     /usr/bin/legion-power auth-check
     /usr/bin/legion-power driver
@@ -50,8 +50,8 @@ import json, subprocess, sys
 with open(sys.argv[1]) as file:
     old = json.load(file)
 new = json.loads(subprocess.check_output(["/usr/bin/legion-power", "status", "--json"]))
-if new.get("extra_version") != "0.3.0":
-    raise SystemExit("Не удалось подтвердить загрузку модуля 0.3.0. Проверьте dkms status.")
+if new.get("extra_version") != "0.4.0":
+    raise SystemExit("Не удалось подтвердить загрузку модуля 0.4.0. Проверьте dkms status.")
 if old["mode"] and old["mode"] != new["mode"]:
     raise SystemExit("Профиль изменился во время установки. Проверьте показания.")
 if old["mode"] == "custom":

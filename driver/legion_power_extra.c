@@ -4,7 +4,8 @@
  * Read-only BIOS defaults for the three standard profiles.
  * Reads Lenovo capability data, then uses only the documented WMI interface.
  * The two fan tachometers are read-only hwmon channels, independent of mode.
- * No ACPI bytecode injection, EC ports, fan control, or driver rebinding.
+ * The separate firmware full-speed switch is available only in AC Custom.
+ * No writes to tachometers, fan tables or EC ports.
  */
 #include <linux/acpi.h>
 #include <linux/bitmap.h>
@@ -36,6 +37,8 @@
 #define MAX_VALUE 255
 #define CPU_TEMP 0x0104ff00
 #define GPU_TEMP 0x0203ff00
+#define FAN_FULL_SPEED 0x04020000
+#define FAN_CAP_INDEX 0x0c
 #define PRESET_COUNT 3
 
 struct power_cap {
@@ -357,6 +360,77 @@ static int check_custom(void)
 	return 0;
 }
 
+/* WQA7 slot 12 is a boolean, unlike the two RPM channels that follow it.
+ * Only the firmware can choose RPM or the automatic curve. */
+static bool has_full_speed(void)
+{
+	u32 row[3];
+
+	return wmi_instance_count(CAPS00) > FAN_CAP_INDEX &&
+		!query_words(CAPS00, FAN_CAP_INDEX, row, ARRAY_SIZE(row)) &&
+		row[0] == FAN_FULL_SPEED && row[1] == CAP_RW && row[2] == 0;
+}
+
+static int get_full_speed(u32 *value)
+{
+	__le32 id = cpu_to_le32(FAN_FULL_SPEED);
+	int err = method(OTHER, GET_FEATURE, &id, sizeof(id), value);
+
+	if (err)
+		return err;
+	return *value <= 1 ? 0 : -ENODATA;
+}
+
+static ssize_t full_speed_show(struct kobject *obj, struct kobj_attribute *attr, char *buf)
+{
+	u32 value;
+	int err;
+
+	mutex_lock(&power_lock);
+	err = get_full_speed(&value);
+	mutex_unlock(&power_lock);
+	return err ? err : sysfs_emit(buf, "%u\n", value);
+}
+
+static ssize_t full_speed_store(struct kobject *obj, struct kobj_attribute *attr,
+				const char *buf, size_t count)
+{
+	__le32 args[2];
+	u32 value, old, result;
+	int err;
+
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
+	if ((count != 1 && (count != 2 || buf[1] != '\n')) ||
+	    (buf[0] != '0' && buf[0] != '1'))
+		return -EINVAL;
+	value = buf[0] - '0';
+	mutex_lock(&power_lock);
+	if (!has_full_speed()) {
+		err = -ENODEV;
+		goto out;
+	}
+	err = check_custom();
+	if (err)
+		goto out;
+	err = get_full_speed(&old);
+	if (err || old == value)
+		goto out;
+	args[0] = cpu_to_le32(FAN_FULL_SPEED);
+	args[1] = cpu_to_le32(value);
+	err = method(OTHER, SET_FEATURE, args, sizeof(args), &result);
+	if (!err && result)
+		err = -EIO;
+	/* Userspace waits for readback. The tachometers take longer to settle. */
+out:
+	mutex_unlock(&power_lock);
+	return err ? err : (ssize_t)count;
+}
+
+static struct kobj_attribute fan_switch =
+	__ATTR(fan_full_speed, 0644, full_speed_show, full_speed_store);
+static bool fan_switch_present;
+
 static struct power_feature *lookup(const struct kobject *obj)
 {
 	size_t i;
@@ -478,6 +552,10 @@ static void remove_power_files(void)
 	size_t i;
 
 	unregister_tachometers();
+	if (fan_switch_present) {
+		sysfs_remove_file(power_root, &fan_switch.attr);
+		fan_switch_present = false;
+	}
 	for (i = 0; i < ARRAY_SIZE(features); ++i) {
 		if (!features[i].obj)
 			continue;
@@ -528,6 +606,12 @@ static int __init extra_init(void)
 		++count;
 	}
 	if (count) {
+		if (has_full_speed()) {
+			err = sysfs_create_file(power_root, &fan_switch.attr);
+			if (err)
+				goto fail;
+			fan_switch_present = true;
+		}
 		register_tachometers();
 		return 0;
 	}
@@ -539,6 +623,6 @@ fail:
 
 module_init(extra_init);
 module_exit(remove_power_files);
-MODULE_DESCRIPTION("Lenovo 82WM profiles, thermal and power limits and fan RPM for Ubuntu 7.0");
+MODULE_DESCRIPTION("Lenovo 82WM profiles, limits, fan RPM and full-speed switch for Ubuntu 7.0");
 MODULE_LICENSE("GPL");
-MODULE_VERSION("0.3.0");
+MODULE_VERSION("0.4.0");

@@ -146,6 +146,11 @@ class Demo:
                     k: Limit(v.path, preset.get(k, v.default), None, None, None, None, False,
                              preset=state.extra)
                     for k, v in state.limits.items() if k in preset or k in core.THERMAL}
+            presets = {mode: {k: v.value for k, v in self._profiles[mode].items()
+                              if state.limits[k].editable and state.limits[k].accepts(v.value)}
+                       for mode in _PRESETS}
+            self._state = replace(state, presets=presets, fan_full_speed=False if state.extra else None)
+        self._custom = self._state
 
     def state(self) -> State:
         return self._state
@@ -154,14 +159,20 @@ class Demo:
         state = self._state
         core.check_baseline(state, payload)
         operation = payload["operation"]
-        if operation not in ("limits", "profile"):
+        if operation not in ("limits", "profile", "fan"):
             raise PowerError(tr("В деморежиме эта операция недоступна."))
         data = client.request(state, operation, payload["data"])["data"]
         if operation == "profile":
-            self._state = replace(state, mode=data, limits=self._profiles.get(data, {}))
+            self._state = (self._custom if data == "custom" and self._custom.mode == "custom" else
+                           replace(state, mode=data, limits=self._profiles.get(data, {}),
+                                   presets={}, fan_full_speed=None))
+        elif operation == "fan":
+            self._state = replace(state, fan_full_speed=data)
         else:
             limits = state.limits.copy()
             for key, value in data.items():
                 limits[key] = replace(limits[key], value=value)
             self._profiles[state.mode] = limits
             self._state = replace(state, limits=limits)
+        if self._state.mode == "custom":
+            self._custom = self._state

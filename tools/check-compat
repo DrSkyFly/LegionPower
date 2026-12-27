@@ -100,11 +100,15 @@ def hardware(hw, release, modules):
         if state.extra_version == "0.1.0":
             lines.append(tr(client.UPGRADE_EXTRA))
         elif state.extra_version == "0.2.0":
-            lines.append(tr("Для чтения оборотов обновите legion-power-extra-dkms до версии 0.3.0."))
+            lines.append(tr("Для чтения оборотов обновите legion-power-extra-dkms до версии 0.4.0."))
+        elif state.extra_version == "0.3.0":
+            lines.append(tr("Для максимальных оборотов обновите legion-power-extra-dkms до версии 0.4.0."))
+        if state.fan_full_speed is not None:
+            lines.append(tr("Вентиляторы — максимум") if state.fan_full_speed else tr("Вентиляторы — авто"))
     elif core.extra_supported(model, bios, release):
-        lines.append(tr("Для этой конфигурации предусмотрен дополнительный модуль 0.3.0."))
+        lines.append(tr("Для этой конфигурации предусмотрен дополнительный модуль 0.4.0."))
     else:
-        lines.append(tr("Модуль legion-power-extra-dkms 0.3.0 для этой конфигурации не подходит."))
+        lines.append(tr("Модуль legion-power-extra-dkms 0.4.0 для этой конфигурации не подходит."))
     fans = list((hw.root / "class/hwmon").glob("hwmon*/fan[0-9]*_input"))
     lines.append(tr("Каналов оборотов hwmon — {0}. Для проверки показаний запустите legion-power monitor.").format(len(fans)))
     return lines

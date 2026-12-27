@@ -43,6 +43,8 @@ static u32 values[1024];
 #define kobject_put(x) free(x)
 #define sysfs_create_group(x, y) ((void)(y), 0)
 #define sysfs_remove_group(x, y) ((void)0)
+#define sysfs_create_file(x, y) ((void)(y), fail_switch ? -ENOMEM : 0)
+#define sysfs_remove_file(x, y) ((void)0)
 #define sysfs_emit sprintf
 #define __ATTR(x,m,r,w) {{#x},r,w}
 #define kfree free
@@ -95,6 +97,8 @@ struct hwmon_chip_info {
     const struct hwmon_channel_info *const *info;
 };
 static int live_devices, fail_tach;
+static int fail_switch, fan_writes;
+static u32 fan_cap[3] = {0x04020000,7,0}, full_speed;
 static u32 fan_data[][3] = {{0x04030001,7,1},{0x04030002,7,1}};
 static u32 fan_rpm[] = {2700,3400};
 #define IS_ERR(p) ((p)==(void*)-1)
@@ -151,8 +155,8 @@ static int wmi_query_block(const char *guid, u8 idx, struct acpi_buffer *out)
     out->pointer = o;
     o->type = ACPI_TYPE_BUFFER;
     if (!strcmp(guid, CAPS00)) {
-        assert(idx == 13 || idx == 14);
-        o->buffer.pointer = (void *)fan_data[idx-13];
+        assert(idx == 12 || idx == 13 || idx == 14);
+        o->buffer.pointer = (void *)(idx == 12 ? fan_cap : fan_data[idx-13]);
         o->buffer.length = 12;
     } else if (!strcmp(guid, CAPS)) {
         assert(idx < 70);
@@ -184,6 +188,19 @@ static int wmi_evaluate_method(const char *guid, int instance, u32 id,
     }
     assert(!strcmp(guid, OTHER));
     u32 *a = in->pointer;
+    if (a[0]==0x04020000) {
+        assert(power_lock == 1);
+        if (id==17) {
+            assert(in->length==4);
+            o->integer.value = full_speed;
+        } else {
+            assert(id==18 && in->length==8 && a[1]<=1);
+            assert(plugged && admin && mode==255 && active==255);
+            full_speed = a[1];
+            fan_writes++;
+        }
+        return 0;
+    }
     if (a[0]==0x04030001 || a[0]==0x04030002) {
         assert(id==17 && in->length==4);
         o->integer.value = fan_rpm[a[0]-0x04030001];
@@ -207,6 +224,49 @@ static int wmi_evaluate_method(const char *guid, int instance, u32 id,
 static int store(int index, const char *s)
 { return limit_store(features[index].obj, &files[0], s, strlen(s)); }
 
+static int fan_store(const char *s)
+{ return full_speed_store(power_root, &fan_switch, s, strlen(s)); }
+
+static void check_fans(void)
+{
+    char buf[64];
+    assert(fan_switch_present && !strcmp(fan_switch.attr.name,"fan_full_speed"));
+    assert(full_speed_show(power_root,&fan_switch,buf)==2 && !strcmp(buf,"0\n"));
+    assert(fan_store("")==-EINVAL && fan_store("2")==-EINVAL && fan_store("00")==-EINVAL);
+    assert(fan_store("-1")==-EINVAL && fan_store("1x")==-EINVAL && fan_store("1\n2")==-EINVAL);
+    assert(fan_store("0")==1 && fan_writes==0);
+    admin=false;
+    assert(fan_store("1")==-EPERM);
+    admin=true;
+    plugged=false;
+    assert(fan_store("1")==-ENOLINK);
+    plugged=true;
+    active=2;
+    assert(fan_store("1")==-EBUSY);
+    active=255; mode=1;
+    assert(fan_store("1")==-EBUSY);
+    mode=255;
+    for (int i=0; i<3; ++i) {
+        fan_cap[i]^=1;
+        assert(fan_store("1")==-ENODEV);
+        fan_cap[i]^=1;
+    }
+    full_speed=2;
+    assert(fan_store("1")==-ENODATA && full_speed_show(power_root,&fan_switch,buf)==-ENODATA);
+    full_speed=0;
+    for (int i=0; i<4; ++i) {
+        fail_id=(int[]){17,18,45,55}[i];
+        assert(fan_store("1")==-EIO);
+    }
+    fail_id=-1;
+    assert(!fan_writes && !writes && !power_lock);
+    assert(fan_store("1\n")==2 && fan_writes==1 && full_speed==1);
+    assert(full_speed_show(power_root,&fan_switch,buf)==2 && !strcmp(buf,"1\n"));
+    assert(fan_store("1")==1 && fan_writes==1);
+    assert(fan_store("0\n")==2 && fan_writes==2 && !full_speed);
+    assert(!writes && !power_lock);
+}
+
 static void check_preset(int index, int profile, const char *expected)
 {
     char buf[64];
@@ -229,8 +289,12 @@ int main(void)
     short_reply = 1;
     assert(extra_init() == -ENODEV);
     short_reply = 0;
+    fail_switch = 1;
+    assert(extra_init() == -ENOMEM && !live_devices && !fan_switch_present);
+    fail_switch = 0;
     assert(!extra_init() && !calls && !writes);
     assert(live_devices==2 && tach_hwmon);
+    check_fans();
     mode=active=2;
     plugged=admin=false;
     for (int i=0; i<2; ++i) {
@@ -337,6 +401,11 @@ int main(void)
     assert(store(6, "80") == 2 && values[0x203] == 80);
     assert(writes == 8 && power_lock == 0);
     remove_power_files();
+    assert(!fan_switch_present && fan_writes==2);
+    fan_cap[1]=3;
+    assert(!extra_init() && !fan_switch_present && tach_hwmon);
+    remove_power_files();
+    fan_cap[1]=7;
     caps[18][1] = 0; /* HTCS disables CPU temperature writes. */
     caps[41][0] = 0x02020300; /* table row in an unexpected position */
     caps[42][2] = 250; /* outside bounds */

@@ -154,6 +154,20 @@ def check_sparse(win):
     assert not page.panes.get_visible() and not page.graph.get_visible()
     assert not any(page.plot.paths) and not any(w.get_visible() for w in page.legend)
 
+    for mask in (3, 1, 2, 0, 3):
+        readings = [monitor.Sensor(f"CPU · CCD{n}", n + 38.5, "°C", "k10temp")
+                    for n in (1, 2) if mask & n]
+        page.render(307, replace(empty, sensors=readings))
+        assert page.cpu.ccd_box.get_visible() == bool(mask)
+        assert page.cpu.box.get_visible() == bool(mask)
+        assert not page.sensors.get_visible() and not page.extra.get_visible()
+        assert not page.cpu.big[0].get_parent().get_visible()
+        assert not page.graph.get_visible()
+        for n in (1, 2):
+            value = page.cpu.ccd_values[f"CCD{n}"]
+            assert value.get_parent().get_visible() == bool(mask & n)
+            assert bool(value.get_text()) == bool(mask & n)
+
     page.clear_history()
     for stamp in range(310, 371):
         data = monitor.example(stamp, "balanced")
@@ -303,10 +317,81 @@ def check_demo(app):
         pump()
 
 
+def check_custom_controls(app):
+    rig = Rig()
+    put(rig.extra / "fan_full_speed", 0)
+    for key, n in {"cpu_temp": (85, 85, 100, 1, 100), "gpu_temp": (75, 75, 87, 1, 87)}.items():
+        rig.limit(key, rig.extra, n)
+    for mode, attr in (("low-power", "profile_low_power"), ("balanced", "profile_balanced"),
+                       ("performance", "profile_performance")):
+        for k, n in (demo._PRESETS[mode] | {"cpu_temp": 100, "gpu_temp": 87}).items():
+            put(rig.extra / ATTRS[k] / attr, n)
+    sent = []
+
+    def send(payload):
+        sent.append(payload)
+        execute(rig, payload)
+
+    win = Window(app, rig, send)
+    win.set_default_size(638, 730)
+    win.present()
+    wait(win)
+    original = rig.state()
+    assert win.fan_button.get_visible() and win.fan_button.get_sensitive()
+    assert win.preset_choice.get_selected() == 1
+    for index, mode in enumerate(("low-power", "balanced", "performance")):
+        win.preset_choice.set_selected(index)
+        win.copy_button.emit("clicked")
+        assert win.base_mode == mode and win.state.mode == "custom"
+        assert {k: row.spin.get_value() for k, row in win.rows.items()} == original.presets[mode]
+        assert win.apply.get_sensitive() and not sent
+    assert rig.state() == original and not rig.writes
+    win.language_action.activate(GLib.Variant("s", "en"))
+    assert win.copy_button.get_label() == "Copy" and win.preset_choice.get_selected() == 2
+    assert "CPU" in win.rows["offset"].get_first_child().get_tooltip_text()
+    assert win.scroll.get_hadjustment().get_upper() <= win.scroll.get_hadjustment().get_page_size() + 1
+    win.rows["cpu_temp"].spin.set_value(92)
+    pending = win.changes.copy()
+    with patch.object(client, "preserve", side_effect=AssertionError("unexpected snapshot")):
+        win.fetch(automatic=True)
+        win.fan_button.emit("clicked")
+        wait(win)
+        assert len(sent) == 1 and sent[-1]["operation"] == "fan" and sent[-1]["data"] is True
+        assert win.state.fan_full_speed and win.apply.get_sensitive() and not win.stale
+        assert win.changes == pending and win.rows["cpu_temp"].spin.get_value() == 92
+        assert rig.state().values() == original.values()
+        win.language_action.activate(GLib.Variant("s", "ru"))
+        assert "авто" in win.fan_button.get_label()
+        win.fan_button.emit("clicked")
+        wait(win)
+        assert len(sent) == 2 and sent[-1]["operation"] == "fan" and sent[-1]["data"] is False
+        assert rig.state() == original and win.changes == pending
+        win.sender = lambda _: (_ for _ in ()).throw(RuntimeError("Отказ для проверки"))
+        win.fan_button.emit("clicked")
+        wait(win)
+        assert not win.state.fan_full_speed and win.changes == pending and not win.stale
+        put(rig.extra / "fan_full_speed", 1)
+        win.fetch(automatic=True)
+        wait(win)
+        assert win.state.fan_full_speed and not win.stale and win.changes == pending
+    win.sender = send
+    win.apply.emit("clicked")
+    wait(win)
+    assert rig.state().fan_full_speed and rig.state().values() == original.values() | pending
+    assert len(sent) == 3 and sent[-1]["operation"] == "limits"
+    win.modes["balanced"].emit("clicked")
+    wait(win)
+    assert not win.fan_button.get_visible() and win.preset_choice is None and win.copy_button is None
+    win.close()
+    rig.close()
+    pump()
+
+
 def check():
     app = Adw.Application(application_id="org.example.LegionPowerTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register(None)
     load_style()
+    check_custom_controls(app)
     rig = Rig()
     for key, n in {"spl": 70, "sppt": 85, "fppt": 102, "cross": 55, "ctgp": 80,
                    "boost": 0, "offset": 55, "gpu_to_cpu": 0, "cpu_temp": 100, "gpu_temp": 87}.items():
@@ -321,6 +406,11 @@ def check():
     win.present()
     wait(win)
     assert len(win.rows) == 8 and len(win.modes) == 4 and not win.apply.get_sensitive()
+    assert not win.fan_button.get_visible()
+    win.preset_choice.set_selected(0)
+    assert not win.copy_button.get_sensitive()
+    win.preset_choice.set_selected(1)
+    assert win.copy_button.get_sensitive()
     capture(win, "custom")
     win.rows["spl"].spin.set_value(59)
     assert win.changes == {"spl": 59}

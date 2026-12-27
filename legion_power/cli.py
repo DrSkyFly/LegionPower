@@ -56,6 +56,9 @@ def parser() -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help=tr("показать пример в JSON без окна"))
     output.add_argument("--text", action="store_true", help=tr("показать пример в терминале"))
     cmds.add_parser("driver", help=tr("подключить доступные драйверы Lenovo до перезагрузки"))
+    fan = cmds.add_parser("fans", help=tr("включить максимум или вернуть автоматику вентиляторов в Custom"))
+    fan.add_argument("speed", choices=("max", "auto"))
+    fan.add_argument("--dry-run", action="store_true", help=tr("только проверить, без записи"))
     cmds.add_parser("probe", help=tr("снизить SPL/PL1 на шаг, проверить и вернуть исходное значение"))
     cmds.add_parser("save", help=tr("сохранить Custom в JSON")).add_argument("file", type=Path)
     for name in ("profile", "set", "restore", "defaults"):
@@ -151,6 +154,12 @@ def run(args) -> int:
             raise PowerError(tr("Итоговые лимиты не совпадают с исходными."))
         print(tr("Прошивка подтвердила {0} {1} → {2} → {3} Вт. Профиль Custom и прочие доступные лимиты сохранены.").format(name, old.value, lower, old.value))
         return 0
+    elif args.cmd == "fans":
+        enabled = args.speed == "max"
+        if state.fan_full_speed is enabled:
+            print(tr("Этот режим вентиляторов уже включён."))
+            return 0
+        payload = client.request(state, "fan", enabled)
     elif args.cmd == "profile":
         if state.mode == args.mode:
             print(tr("Профиль уже включён."))

@@ -1,5 +1,5 @@
 Name:           legion-power
-Version:        0.5.0
+Version:        0.6.0
 Release:        1
 Summary:        Lenovo Legion power profile and Custom limit controller
 License:        GPL-2.0-only

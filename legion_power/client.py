@@ -28,12 +28,14 @@ LABELS = {
     "ctgp": ("Мощность видеокарты", "cTGP", "Настраиваемый лимит видеокарты в прошивке."),
     "boost": ("Dynamic Boost", "CPU → GPU", "Сколько мощности можно передать видеокарте от процессора."),
     "gpu_to_cpu": ("Обратный Boost", "GPU → CPU", "Сколько мощности можно передать процессору от видеокарты."),
-    "offset": ("Смещение цели TPP", "AC Offset", "Смещение целевой мощности относительно базы при питании от сети."),
+    "offset": ("Порог CPU для GPU", "TPP · AC Offset",
+               "При работе от сети, когда процессор достигает этого порога мощности, "
+               "система начинает регулировать мощность видеокарты. Ватты здесь относятся к процессору."),
     "cpu_temp": ("Порог процессора", "CPU", "При достижении этого порога прошивка может снизить мощность процессора."),
     "gpu_temp": ("Порог видеокарты", "GPU", "При достижении этого порога прошивка может снизить мощность видеокарты."),
 }
 UPGRADE_EXTRA = ("Для температурных порогов, штатных лимитов и оборотов вентиляторов обновите "
-                 "legion-power-extra-dkms до версии 0.3.0.")
+                 "legion-power-extra-dkms до версии 0.4.0.")
 
 
 def label_for(key: str, vendor: str) -> tuple[str, str, str]:
@@ -88,6 +90,7 @@ def status(state: State) -> dict:
             "vendor": state.vendor, "generation": state.generation, "simulated": state.simulated,
             "mode": state.mode, "choices": state.choices, "ac": state.ac, "extra": state.extra,
             "profile_writable": state.profile_writable, "extra_version": state.extra_version or None,
+            "fan_full_speed": state.fan_full_speed, "presets": state.presets,
             "can_load": state.can_load, "can_load_other": state.can_load_other,
             "limits": {k: {"value": v.value, "min": v.low, "max": v.high,
                            "step": v.step, "raw_step": v.raw_step, "default": v.default,
@@ -114,11 +117,22 @@ def report(state: State, release: str) -> dict:
             "extra": state.extra, "limits": data["limits"]}
 
 
+def copy_profile(state: State, mode: str, changes: dict[str, int]) -> dict[str, int]:
+    """Prepare a preview. Leave edits alone where a profile has no usable value."""
+    if mode not in core.STANDARD or mode not in state.choices or not state.presets.get(mode):
+        raise PowerError(tr("Для этого профиля нет доступных значений BIOS."))
+    return plan_limits(state, changes | state.presets[mode])
+
+
 def request(state: State, op: str, data=None) -> dict:
     if op in ("limits", "probe"):
         data = plan_limits(state, data)
         if not data:
             raise PowerError(tr("Значения уже установлены."))
+    elif op == "fan":
+        core.check_fan_request(state, data)
+    elif op == "fan-probe" and data is None:
+        core.check_fan_request(state, True)
     elif op == "profile":
         if (not state.device or not state.profile_writable or not state.mode
                 or data not in state.choices or data not in MODES):
@@ -285,6 +299,8 @@ def describe(state: State, readings: dict[str, float] | None = None) -> str:
     if state.mode in core.STANDARD and state.limits:
         rows.append(tr("Штатные лимиты профиля из таблицы BIOS.") if any(v.preset for v in state.limits.values())
                     else tr("Показания Lenovo WMI для активного режима. Только просмотр."))
+    if state.mode == "custom" and state.fan_full_speed is not None:
+        rows.append(tr("Вентиляторы — максимум") if state.fan_full_speed else tr("Вентиляторы — авто"))
     for key in ATTRS:
         if key not in state.limits:
             continue

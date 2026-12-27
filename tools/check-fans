@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""Optional live test for 82WM. The installed helper restores auto under its own lock."""
+from pathlib import Path
+import os
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, "/usr/lib/legion-power")
+from legion_power import client
+from legion_power.core import Hardware, PowerError, integer, optional
+
+
+def main():
+    if os.geteuid() == 0 or len(sys.argv) != 1:
+        sys.exit("Запустите ./tools/check-fans без sudo и без аргументов.")
+    hw = Hardware()
+    state = hw.state()
+    if (state.model != "82WM" or state.bios != "LPCN62WW" or not state.editing
+            or not state.extra or state.extra_version != "0.4.0"
+            or getattr(state, "fan_full_speed", None) is not False):
+        sys.exit("Нужны 82WM, LPCN62WW, модуль 0.4.0, питание от сети, Custom и вентиляторы в режиме Авто.")
+    channels = [p for p in (hw.root / "class/hwmon").glob("hwmon*")
+                if optional(p / "name") == "legion_power" and
+                [optional(p / f"fan{i}_label") for i in (1, 2)] == ["CPU", "GPU"]]
+    if len(channels) != 1:
+        sys.exit("Не удалось однозначно определить оба тахометра. Запись пропущена.")
+
+    def rpm():
+        values = tuple(integer(channels[0] / f"fan{i}_input") for i in (1, 2))
+        return values if all(n is not None and 0 <= n <= 12000 for n in values) else None
+
+    before = rpm()
+    if before is None:
+        sys.exit("Не удалось прочитать оба тахометра. Запись пропущена.")
+    payload = client.request(state, "fan-probe")
+    directory = Path(__file__).resolve().parents[1] / ".local"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    samples = []
+    stop = threading.Event()
+
+    def observe():
+        while not stop.wait(.25):
+            if hw.fan_mode() is True and (pair := rpm()):
+                samples.append(pair)
+
+    with tempfile.NamedTemporaryFile("w", dir=directory, prefix="fan-check.", delete=False) as report:
+        def entry(message):
+            print(message, flush=True)
+            print(message, file=report, flush=True)
+
+        entry(f"Авто · CPU {before[0]}, GPU {before[1]} об/мин. Максимум на 6 секунд, затем возврат.")
+        entry("До окончания проверки оставьте питание от сети и профиль Custom.")
+        worker = threading.Thread(target=observe, daemon=True)
+        worker.start()
+        try:
+            client.send(payload)
+        finally:
+            stop.set()
+            worker.join(timeout=2)
+            if hw.fan_mode() is not False:
+                entry("Авто не подтверждено. Проверьте Custom и выполните legion-power fans auto.")
+        final = hw.state()
+        if final != state or final.fan_full_speed is not False:
+            raise PowerError("Показания после проверки отличаются от исходных. Проверьте профиль и лимиты.")
+        entry(f"Авто восстановлено. Профиль Custom и лимиты ({len(state.values())}) совпадают с исходными.")
+        if not samples:
+            raise PowerError("Не удалось считать обороты во время проверки.")
+        peak = tuple(max(values) for values in zip(*samples))
+        entry(f"На максимуме · CPU {peak[0]}, GPU {peak[1]} об/мин. Измерений — {len(samples)}.")
+        time.sleep(2)
+        if after := rpm():
+            entry(f"После возврата · CPU {after[0]}, GPU {after[1]} об/мин. Обороты снижаются постепенно.")
+        if not all(p > b for p, b in zip(peak, before)):
+            entry("Не удалось подтвердить рост оборотов обоих вентиляторов. Повторная запись не выполнялась.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, PowerError) as exc:
+        sys.exit(str(exc))

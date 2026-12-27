@@ -74,6 +74,18 @@ class Sample:
     note: str = ""
     simulated: bool = False
 
+    def split_sensors(self):
+        """Group CPU chiplets for presentation, preserving the raw JSON channels."""
+        ccds, other = {}, []
+        for sensor in self.sensors:
+            if sensor.unit == "°C" and sensor.name in ("CPU · CCD1", "CPU · CCD2"):
+                name = sensor.name.split()[-1]
+                if name not in ccds or sensor.value > ccds[name].value:
+                    ccds[name] = sensor
+            else:
+                other.append(sensor)
+        return ccds, other
+
 
 POWER_STATES = {"Charging": "Заряжается", "Discharging": "Разряжается", "Full": "Заряжена",
                 "Not charging": "Зарядка остановлена"}
@@ -280,8 +292,8 @@ def _cpu_sensors(path: Path, name: str, sample: Sample):
         label = optional(path / field.name.replace("_input", "_label"))
         if label.startswith("Core "):
             cores.append(n)
-        elif re.fullmatch(r"Tccd\d+", label):
-            sample.sensors.append(Sensor("CPU · " + label[1:].upper(), n, "°C", name))
+        elif ccd := re.fullmatch(r"T?(CCD\d+)", label, flags=re.IGNORECASE):
+            sample.sensors.append(Sensor("CPU · " + ccd[1].upper(), n, "°C", name + " · " + label))
         else:
             rank = {"Tdie": 0, "Package id 0": 0, "Tctl": 1}.get(label, 2)
             choices.append((rank, -n, label))
@@ -410,9 +422,9 @@ def hwmon(root: Path, sample: Sample, nvidia: bool):
             and os.uname().release.startswith("7.0.")):
         version = optional(root / "module/legion_power_extra/version")
         if version in ("0.1.0", "0.2.0"):
-            sample.note = tr("Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.3.0.")
+            sample.note = tr("Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.4.0.")
         elif not version:
-            sample.note = tr("Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.3.0.")
+            sample.note = tr("Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.4.0.")
 
 
 class Sampler:
@@ -446,7 +458,7 @@ class Sampler:
         return sample
 
 
-def example(second: float, profile: str) -> Sample:
+def example(second: float, profile: str, *, chiplets=True) -> Sample:
     """Synthetic history exclusively for the built-in, visibly marked demo."""
     a, b = math.sin(second / 5), math.sin(second / 3)
     sample = Sample(profile=profile, ac=True, simulated=True, gpu_name="NVIDIA GeForce RTX")
@@ -457,9 +469,9 @@ def example(second: float, profile: str) -> Sample:
                       used_mib=4800, total_mib=8192, power_limit_w=110)
     sample.used_mib, sample.total_mib = 13600, 31760
     sample.battery = Battery("Not charging", 78, 0, 98, 26)
+    ccds = (("CPU · CCD1", 65), ("CPU · CCD2", 64)) if chiplets else ()
     sample.sensors = [Sensor(name, number, "°C", "Демо") for name, number in
-                      (("CPU · CCD1", 65), ("CPU · CCD2", 64), ("SSD 1", 41), ("SSD 2", 49),
-                       ("ОЗУ 1", 52), ("ОЗУ 2", 50), ("Wi-Fi", 42))]
+                      (*ccds, ("SSD 1", 41), ("SSD 2", 49), ("ОЗУ 1", 52), ("ОЗУ 2", 50), ("Wi-Fi", 42))]
     return sample
 
 
@@ -489,9 +501,13 @@ def battery_values(battery: Battery | None):
 
 def describe(sample: Sample) -> str:
     lines = [tr("Мониторинг  ·  ") + time.strftime("%H:%M:%S") + "  ·  " + tr(MODES.get(sample.profile, "Linux"))]
+    ccds, others = sample.split_sensors()
     for name, chip in (("CPU", sample.cpu), ("GPU", sample.gpu)):
         fields = [format_value(chip.temp_c, "°C", 1), format_value(chip.power_w, tr("Вт"), 1),
                   format_value(chip.usage_pct, "%"), format_value(chip.clock_mhz, tr("МГц"))]
+        if name == "CPU":
+            fields[1:1] = [key + " " + format_value(sensor.value, "°C", 1)
+                           for key, sensor in sorted(ccds.items())]
         if chip.clock_peak_mhz is not None:
             fields.append(tr("максимум ") + format_value(chip.clock_peak_mhz, tr("МГц")))
         if chip.memory_mhz is not None:
@@ -510,7 +526,7 @@ def describe(sample: Sample) -> str:
     fields = [charge, state, power, health and tr("остаточная ёмкость ") + health, cycles and tr("циклы ") + cycles]
     if any(fields):
         lines.append(tr("Батарея  ") + "  ·  ".join(filter(None, fields)))
-    for sensor in sample.sensors:
+    for sensor in others:
         note = (tr("  ·  сигнал датчика") + (tr(" при {0:g} °C").format(sensor.limit_c) if sensor.limit_c is not None else "")
                 if sensor.high else "")
         lines.append(sensor.display_name() + "  " + format_value(sensor.value, sensor.unit, int(sensor.unit == "°C")) + note)

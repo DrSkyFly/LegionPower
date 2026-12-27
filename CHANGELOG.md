@@ -1,5 +1,15 @@
 # Изменения · Changelog
 
+## [0.6.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.0)
+
+- В Custom доступно копирование штатных настроек BIOS в черновик без смены профиля. Запись только по кнопке «Применить».
+- Для 82WM с LPCN62WW и ядром 7.0.x добавлен отдельный переключатель максимальных оборотов и автоматики. Нужен модуль 0.4.0.
+- Температуры CCD1 и CCD2 перенесены в блок CPU. Уточнено, как порог мощности CPU влияет на регулировку GPU при питании от сети.
+
+- Copy a BIOS profile into a Custom draft without switching profiles. Click Apply to write the changes.
+- Switch both fans between automatic control and full speed independently of the draft. Requires module 0.4.0 on 82WM with LPCN62WW and Linux 7.0.x.
+- See available CCD1 and CCD2 temperatures in the CPU panel. The TPP tooltip now explains when the system adjusts GPU power on AC.
+
 ## [0.5.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.5.0)
 
 Первый публичный выпуск. Содержит приложение 0.5.0 и отдельный модуль 0.3.0 для 82WM с BIOS LPCN62WW и ядром 7.0.x.

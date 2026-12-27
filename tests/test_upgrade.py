@@ -35,7 +35,7 @@ with open("calls", "a") as out:
     print(op, file=out)
 if op in ("report", "status"):
     value = 65 if op == "report" else int(os.environ.get("TEST_NEW_VALUE", "65"))
-    print(json.dumps({"mode": os.environ.get("TEST_MODE", "custom"), "extra_version": "0.3.0",
+    print(json.dumps({"mode": os.environ.get("TEST_MODE", "custom"), "extra_version": "0.4.0",
                       "limits": {"ctgp": {"value": value, "editable": True}}}))
 elif op == "save":
     with open(sys.argv[2], "x") as out:
@@ -53,7 +53,7 @@ elif op not in ("auth-check", "driver", "monitor"):
         result = self.upgrade()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "calls").read_text().splitlines(), [
-            "report", "save", "install -i dist/legion-power_0.5.0_all.deb dist/legion-power-extra-dkms_0.3.0_all.deb",
+            "report", "save", "install -i dist/legion-power_0.6.0_all.deb dist/legion-power-extra-dkms_0.4.0_all.deb",
             "auth-check", "driver", "status", "status", "monitor"])
         self.assertEqual(len(list((self.root / "backups").glob("*.json"))), 1)
 

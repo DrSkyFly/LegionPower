@@ -10,9 +10,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 LINUX = DIST / "linux"
-NAME = "legion-power-0.5.0"
-DEB = DIST / "legion-power_0.5.0_all.deb"
-DKMS = DIST / "legion-power-extra-dkms_0.3.0_all.deb"
+NAME = "legion-power-0.6.0"
+DEB = DIST / "legion-power_0.6.0_all.deb"
+DKMS = DIST / "legion-power-extra-dkms_0.4.0_all.deb"
 RPM = LINUX / f"{NAME}-1.noarch.rpm"
 ARCH = LINUX / f"{NAME}-1-any.pkg.tar.zst"
 TAR = LINUX / f"{NAME}.tar.xz"
@@ -41,17 +41,17 @@ def verify(tmp):
     assert {line.split()[1] for line in (DIST / "SHA256SUMS").read_text().splitlines()} == {
         DEB.name, DKMS.name}
     run("dpkg-deb", "-R", DKMS, tmp / "dkms")
-    driver = tmp / "dkms/usr/src/legion-power-extra-0.3.0"
+    driver = tmp / "dkms/usr/src/legion-power-extra-0.4.0"
     assert set(p.name for p in driver.iterdir()) == {"legion_power_extra.c", "Makefile", "dkms.conf"}
     for path in driver.iterdir():
         assert path.read_bytes() == (ROOT / "driver" / path.name).read_bytes()
-    assert 'PACKAGE_VERSION="0.3.0"' in (driver / "dkms.conf").read_text()
-    assert 'MODULE_VERSION("0.3.0")' in (driver / "legion_power_extra.c").read_text()
+    assert 'PACKAGE_VERSION="0.4.0"' in (driver / "dkms.conf").read_text()
+    assert 'MODULE_VERSION("0.4.0")' in (driver / "legion_power_extra.c").read_text()
     for name in ("postinst", "prerm"):
         script = tmp / "dkms/DEBIAN" / name
         assert os.access(script, os.X_OK)
         assert script.read_bytes() == (ROOT / "packaging" / f"driver.{name}").read_bytes()
-        assert "0.3.0" in script.read_text()
+        assert "0.4.0" in script.read_text()
         run("sh", "-n", script)
     print("dkms: version, sources and package scripts match")
     for subdir in ("db", "ref", "deb", "rpm", "arch", "portable"):

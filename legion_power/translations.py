@@ -52,17 +52,43 @@ EN = {
     "Сколько мощности можно передать видеокарте от процессора.": "Power the GPU can borrow from the CPU.",
     "Обратный Boost": "Reverse Boost",
     "Сколько мощности можно передать процессору от видеокарты.": "Power the CPU can borrow from the GPU.",
-    "Смещение цели TPP": "TPP target offset",
-    "Смещение целевой мощности относительно базы при питании от сети.":
-        "Offset from the base power target when running on AC power.",
+    "Порог CPU для GPU": "CPU threshold for GPU",
+    "При работе от сети, когда процессор достигает этого порога мощности, "
+    "система начинает регулировать мощность видеокарты. Ватты здесь относятся к процессору.":
+        "On AC power, the system starts adjusting GPU power when the CPU reaches this threshold. "
+        "The wattage here refers to the CPU.",
+    "Для этого профиля нет доступных значений BIOS.": "No BIOS settings are available for this profile.",
+    "Вентиляторы — максимум": "Fans at full speed",
+    "Вентиляторы — авто": "Automatic fan control",
+    "включить максимум или вернуть автоматику вентиляторов в Custom": "set fans to full speed or auto in Custom",
+    "Этот режим вентиляторов уже включён.": "This fan mode is already active.",
+    "Показания изменились. Повторите действие.": "Readings changed. Try again.",
+    "Взять за основу": "Start from",
+    "Выбор здесь не переключает активный профиль.": "Selecting a profile here keeps the current profile active.",
+    "Скопировать": "Copy",
+    "Из BIOS · {0} из {1}": "BIOS · {0} of {1}",
+    "Перенести доступные лимиты и пороги в Custom. Запись произойдёт только после «Применить».":
+        "Copy available limits and thresholds to Custom. Review the values and click Apply to write them.",
+    "Нет данных BIOS": "No BIOS data",
+    "Скопированы только доступные параметры. Остальные оставлены без изменений.":
+        "Copied available settings. Other values are unchanged.",
+    "Максимум · Вернуть авто": "Full speed · Restore auto",
+    "Вентиляторы работают на максимуме. Нажмите, чтобы сразу вернуть автоматическое управление.":
+        "Fans are running at full speed. Click to restore automatic control immediately.",
+    "Вентиляторы на максимум": "Set fans to full speed",
+    "Сразу включить максимальные обороты обоих вентиляторов. Правки лимитов останутся в окне.":
+        "Run both fans at full speed immediately. Pending edits to limits stay in the window.",
+    "Переключение вентиляторов…": "Switching fan mode…",
+    "Для максимальных оборотов обновите legion-power-extra-dkms до версии 0.4.0.":
+        "Update legion-power-extra-dkms to 0.4.0 for full fan speed.",
     "Порог процессора": "CPU threshold",
     "При достижении этого порога прошивка может снизить мощность процессора.":
         "The firmware may reduce CPU power at this temperature.",
     "Порог видеокарты": "GPU threshold",
     "При достижении этого порога прошивка может снизить мощность видеокарты.":
         "The firmware may reduce GPU power at this temperature.",
-    "Для температурных порогов, штатных лимитов и оборотов вентиляторов обновите legion-power-extra-dkms до версии 0.3.0.":
-        "Update legion-power-extra-dkms to 0.3.0 for thermal thresholds, profile defaults and fan speeds.",
+    "Для температурных порогов, штатных лимитов и оборотов вентиляторов обновите legion-power-extra-dkms до версии 0.4.0.":
+        "Update legion-power-extra-dkms to 0.4.0 for thermal thresholds, profile defaults and fan speeds.",
     "CPU · длительный лимит RAPL": "CPU · sustained RAPL limit",
     "CPU · кратковременный лимит RAPL": "CPU · short-term RAPL limit",
     "GPU · действующий лимит NVIDIA": "GPU · enforced NVIDIA limit",
@@ -267,10 +293,10 @@ EN = {
     "об/мин": "RPM",
     "ОЗУ": "RAM",
     "датчик": "sensor",
-    "Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.3.0.":
-        "Update legion-power-extra-dkms to 0.3.0 to read fan speeds.",
-    "Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.3.0.":
-        "Load legion-power-extra-dkms 0.3.0 to read fan speeds.",
+    "Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.4.0.":
+        "Update legion-power-extra-dkms to 0.4.0 to read fan speeds.",
+    "Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.4.0.":
+        "Load legion-power-extra-dkms 0.4.0 to read fan speeds.",
     "Демо": "Demo",
     "ОЗУ 1": "RAM 1",
     "ОЗУ 2": "RAM 2",
@@ -363,12 +389,12 @@ EN = {
     " · {0}–{1}, шаг {2} {3}": " · {0}–{1}, step {2} {3}",
     "{0} — лимиты не обнаружены": "{0} — no limits detected",
     "Расширение Legion Power подключено.": "Legion Power extension loaded.",
-    "Для чтения оборотов обновите legion-power-extra-dkms до версии 0.3.0.":
-        "Update legion-power-extra-dkms to 0.3.0 to read fan speeds.",
-    "Для этой конфигурации предусмотрен дополнительный модуль 0.3.0.":
-        "Optional module 0.3.0 is available for this configuration.",
-    "Модуль legion-power-extra-dkms 0.3.0 для этой конфигурации не подходит.":
-        "The legion-power-extra-dkms 0.3.0 module does not support this configuration.",
+    "Для чтения оборотов обновите legion-power-extra-dkms до версии 0.4.0.":
+        "Update legion-power-extra-dkms to 0.4.0 to read fan speeds.",
+    "Для этой конфигурации предусмотрен дополнительный модуль 0.4.0.":
+        "Optional module 0.4.0 is available for this configuration.",
+    "Модуль legion-power-extra-dkms 0.4.0 для этой конфигурации не подходит.":
+        "The legion-power-extra-dkms 0.4.0 module does not support this configuration.",
     "Каналов оборотов hwmon — {0}. Для проверки показаний запустите legion-power monitor.":
         "hwmon fan channels — {0}. Run legion-power monitor to check readings.",
     "Проверка возможностей без записи.": "Read-only compatibility check.",

@@ -7,7 +7,7 @@ Use the full source tree and run the build scripts as a regular user. A Lenovo l
 ## Get the release sources
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
+git clone --branch v0.6.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
 cd LegionPower
 ```
 
@@ -31,11 +31,11 @@ sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 pkexec kmod 
 Install or upgrade the application with the following commands.
 
 ```sh
-sudo apt install ./dist/legion-power_0.5.0_all.deb
+sudo apt install ./dist/legion-power_0.6.0_all.deb
 legion-power status
 ```
 
-The second DEB contains DKMS 0.3.0 sources. It targets only **82WM, BIOS LPCN62WW and Linux 7.0.x**. Building the package does not compile, install or load the module. DKMS compiles it on installation. [Module installation guide](guide.en.md#optional-module-for-82wm)
+The second DEB contains DKMS 0.4.0 sources. It targets only **82WM, BIOS LPCN62WW and Linux 7.0.x**. Building the package does not compile, install or load the module. DKMS compiles it on installation. [Module installation guide](guide.en.md#optional-module-for-82wm)
 
 ## Fedora
 
@@ -43,7 +43,7 @@ The second DEB contains DKMS 0.3.0 sources. It targets only **82WM, BIOS LPCN62W
 sudo dnf install git bash coreutils tar xz desktop-file-utils rpm-build
 ./tools/build-linux --rpm
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo dnf install ./dist/linux/legion-power-0.5.0-1.noarch.rpm
+sudo dnf install ./dist/linux/legion-power-0.6.0-1.noarch.rpm
 ```
 
 ## Arch Linux
@@ -52,14 +52,14 @@ sudo dnf install ./dist/linux/legion-power-0.5.0-1.noarch.rpm
 sudo pacman -S --needed base-devel git desktop-file-utils libarchive xz zstd
 ./tools/build-linux --arch
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo pacman -U ./dist/linux/legion-power-0.5.0-1-any.pkg.tar.zst
+sudo pacman -U ./dist/linux/legion-power-0.6.0-1-any.pkg.tar.zst
 ```
 
 The build uses `makepkg`. The distribution package manager resolves the application dependencies during installation.
 
 ## Portable build
 
-Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.5.0.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
+Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.6.0.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
 
 To run from the source directory, try `./legion-power --lang en status` or `./legion-power demo amd-8`. Hardware writes require the installed system helper.
 
@@ -72,3 +72,5 @@ To run from the source directory, try `./legion-power --lang en status` or `./le
 - `./tools/build-release` builds all formats on one host with DEB, RPM and Arch tooling. Verification also requires `rpmkeys`, `rpm2cpio`, `cpio` and `bsdtar`. The script runs `./tests/check-packages` and collects five artifacts and a single SHA256SUMS in `dist/release/`. Check the version, filenames and hashes before publishing.
 
 The hardware tests `legion-power probe`, `tools/check-gpu` and `tools/install-and-check` without arguments can write real power limits. They are outside the build and compatibility checks.
+
+On the supported 82WM, the optional `./tools/check-fans` test **sets both fans to full speed for six seconds**, then restores automatic control in the same helper process. Keep AC connected and Custom active during the test. Only run it if you intend to change the fan mode. Its local log stays under `.local/`.

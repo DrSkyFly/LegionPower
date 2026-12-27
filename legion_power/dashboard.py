@@ -24,6 +24,7 @@ STYLE = b"""
 .monitor-title { font-size: 1.08em; font-weight: 700; }
 .monitor-value { font-weight: 650; font-feature-settings: "tnum"; }
 .monitor-number { font-size: 1.63em; font-weight: 740; font-feature-settings: "tnum"; }
+.monitor-ccd { font-size: .88em; }
 .monitor-plot { font-size: .85em; }
 .monitor-cpu { color: #2364cf; }
 .monitor-gpu { color: #087c68; }
@@ -263,15 +264,26 @@ class ChipPanel:
         self.name.set_ellipsize(Pango.EllipsizeMode.END)
         top.append(self.name)
         box.append(top)
-        self.figures = row(8, homogeneous=True)
+        self.figures = row(8)
         self.big = []
+        self.ccd_values = {}
         for label in (tr("Температура"), tr("Потребление")):
-            item = column(0)
+            item = column(0, hexpand=True)
             value = text("", "monitor-number")
             self.big.append(value)
             item.append(value)
             item.append(text(label, "dim-label", "caption"))
             self.figures.append(item)
+            if cpu and len(self.big) == 1:
+                self.ccd_box = column(3, valign=Gtk.Align.CENTER, hexpand=True)
+                self.ccd_box.add_css_class("monitor-ccd")
+                for name in ("CCD1", "CCD2"):
+                    line = row(5)
+                    line.append(text(name, "dim-label"))
+                    self.ccd_values[name] = text("", "monitor-value")
+                    line.append(self.ccd_values[name])
+                    self.ccd_box.append(line)
+                self.figures.append(self.ccd_box)
         box.append(self.figures)
         self.separator = Gtk.Separator()
         box.append(self.separator)
@@ -288,7 +300,7 @@ class ChipPanel:
         self.info = text("", "dim-label", "caption", wrap=True)
         box.append(self.info)
 
-    def update(self, sample, model):
+    def update(self, sample, model, ccds=None):
         chip = sample.cpu if self.cpu else sample.gpu
         self.name.set_text(model or (tr("Процессор") if self.cpu else sample.gpu_name or tr("Видеокарта")))
         self.name.set_tooltip_text(self.name.get_text())
@@ -296,6 +308,13 @@ class ChipPanel:
         self.big[0].set_tooltip_text(chip.temp_source)
         show_reading(self.big[1], number(chip.power_w, tr("Вт"), 1))
         figures = chip.temp_c is not None or chip.power_w is not None
+        if self.cpu:
+            for name, value in self.ccd_values.items():
+                sensor = (ccds or {}).get(name)
+                show_reading(value, number(sensor.value, "°C", 1) if sensor else "")
+                value.get_parent().set_tooltip_text(tr(sensor.source) if sensor else None)
+            self.ccd_box.set_visible(bool(ccds))
+            figures = figures or bool(ccds)
         self.figures.set_visible(figures)
         detail = chip.power_source
         if chip.power_source.startswith("RAPL"):
@@ -522,12 +541,14 @@ class Dashboard(Gtk.ScrolledWindow):
             return True
         if self.simulated:
             now = monitor.elapsed_time()
-            mode = self.hw.state().mode
+            state = self.hw.state()
+            def sample_at(stamp):
+                return monitor.example(stamp, state.mode, chiplets=state.vendor == "AMD")
             if not self.seeded:
                 for offset in range(60, 0, -1):
-                    self.history.append((now - offset, monitor.example(now - offset, mode)))
+                    self.history.append((now - offset, sample_at(now - offset)))
                 self.seeded = True
-            self.render(now, monitor.example(now, mode))
+            self.render(now, sample_at(now))
             return True
         self.pending = True
         generation, sampler = self.generation, self.sampler
@@ -630,7 +651,8 @@ class Dashboard(Gtk.ScrolledWindow):
         if sample.ac is not None:
             status.append(tr("От сети") if sample.ac else tr("От батареи"))
         self.status.set_text("   ·   ".join(status))
-        self.cpu.update(sample, self.names[0])
+        ccds, others = sample.split_sensors()
+        self.cpu.update(sample, self.names[0], ccds)
         self.gpu.update(sample, self.names[1])
         self.panes.set_visible(self.cpu.box.get_visible() or self.gpu.box.get_visible())
         self.refresh_plot()
@@ -647,7 +669,7 @@ class Dashboard(Gtk.ScrolledWindow):
         show_reading(self.bat_power, power)
         show_reading(self.health, health)
         show_reading(self.cycles, cycles)
-        self.update_sensors(sample.sensors)
+        self.update_sensors(others)
         self.lower.set_visible(self.battery.get_visible() or self.sensors.get_visible())
         self.note.set_visible(not self.panes.get_visible() and not self.lower.get_visible())
         self.note.set_text(tr("Не удалось обновить показания. Повтор через секунду.") if failed

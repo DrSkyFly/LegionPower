@@ -65,20 +65,40 @@ def main():
         print("Offline WMI readback OK (8 power limits, 2 thermal limits)")
 
         # TST0 injects counts 25 and 35 in emulated RAM. The WMI getter
-        # performs the conversion itself. Never invoke a fan setter.
+        # performs the conversion itself. The RPM setters are never used.
         commands = [r"execute \_SB.GZFD.WMB5 0 0x11 " + packet(ident)
                     for ident in (0x04030001, 0x04030002)]
         assert simulate(commands) == [2500, 3500]
         run = subprocess.run(["acpiexec", "-di", "-to", "1", "-te", "-b",
-                              r"execute \TST0;execute \_SB.GZFD.WQA7 0x0d;execute \_SB.GZFD.WQA7 0x0e",
+                              r"execute \TST0;execute \_SB.GZFD.WQA7 0x0c;execute \_SB.GZFD.WQA7 0x0d;execute \_SB.GZFD.WQA7 0x0e",
                               str(tables[-1]), "mock.aml"], cwd=tmp, stdout=subprocess.PIPE,
                              timeout=25, text=True, stderr=subprocess.STDOUT, check=True)
         caps = run.stdout.split(r"Evaluating \_SB.GZFD.WQA7")[1:]
-        assert len(caps) == 2
-        for channel, row in enumerate(caps, 1):
+        assert len(caps) == 3
+        for channel, row in enumerate(caps):
             raw = bytes.fromhex(re.search(r"0000: ([0-9A-F ]+)", row)[1])
-            assert struct.unpack("<3I", raw) == (0x04030000 | channel, 7, 1)
+            expected = (0x04030000 | channel, 7, 1) if channel else (0x04020000, 7, 0)
+            assert struct.unpack("<3I", raw) == expected
         print("WQA7 and read-only fan RPM OK (2500, 3500)")
+
+        # Exercise only the boolean FNST flag in emulated RAM. Changing
+        # the automatic/full-speed policy must not write either RPM cell.
+        for feature, value in (watts | thresholds).items():
+            commands = [r"execute \_SB.GZFD.WMAA 0 0x2C " + packet(255),
+                        r"execute \_SB.GZFD.WMB5 0 0x12 " + packet(feature, value)]
+            # Some limit setters return no object. Read the limit explicitly
+            # and check all subsequent command results, including the FNST setter.
+            commands.append(r"execute \_SB.GZFD.WMB5 0 0x11 " + packet(feature))
+            expected = [value]
+            for enabled in (1, 0):
+                commands += [r"execute \_SB.GZFD.WMB5 0 0x12 " + packet(0x04020000, enabled),
+                             r"execute \_SB.GZFD.WMAA 0 0x2D 0", r"execute \_SB.GZFD.WMAA 0 0x37 0"]
+                commands += [r"execute \_SB.GZFD.WMB5 0 0x11 " + packet(ident)
+                             for ident in (0x04020000, feature, 0x04030001, 0x04030002)]
+                expected += [0, 255, 255, enabled, value, 2500, 3500]
+            result = simulate(commands)
+            assert result in ([0] + expected, [0, 0] + expected), (feature, result, expected)
+        print("Offline fan full speed and auto OK, profile and ten settings unchanged")
 
         # A mode-independent WMB5 get must not be used as evidence that the
         # active standard profile has these Custom values.
