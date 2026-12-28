@@ -7,7 +7,7 @@ Use the full source tree and run the build scripts as a regular user. A Lenovo l
 ## Get the release sources
 
 ```sh
-git clone --branch v0.6.1 --depth 1 https://github.com/DrSkyFly/LegionPower.git
+git clone --branch v0.7.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
 cd LegionPower
 ```
 
@@ -31,35 +31,39 @@ sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 pkexec kmod 
 Install or upgrade the application with the following commands.
 
 ```sh
-sudo apt install ./dist/legion-power_0.6.1_all.deb
+sudo apt install ./dist/legion-power_0.7.0_all.deb
 legion-power status
 ```
 
-The second DEB contains DKMS 0.4.0 sources. It targets only **82WM, BIOS LPCN62WW and Linux 7.0.x**. Building the package does not compile, install or load the module. DKMS compiles it on installation. [Module installation guide](guide.en.md#optional-module-for-82wm)
+The second package, `legion-power-extra-dkms_0.5.0_all.deb`, includes the companion source for Legion Gen 8–10. DKMS compiles it on installation. Building packages leaves the running kernel untouched. [Install the app and DKMS on all three distributions](guide.en.md#install-dkms)
 
 ## Fedora
+
+The script creates two RPMs in `dist/linux/`. To install both, use `dkms` and `kernel-devel` for the target kernel.
 
 ```sh
 sudo dnf install git bash coreutils tar xz desktop-file-utils rpm-build
 ./tools/build-linux --rpm
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo dnf install ./dist/linux/legion-power-0.6.1-1.noarch.rpm
+sudo dnf install ./dist/linux/legion-power-0.7.0-1.noarch.rpm
 ```
 
 ## Arch Linux
+
+The script produces two pacman packages in `dist/linux/`. The [hooks shipped by dkms](https://archlinux.org/packages/extra/any/dkms/files/) build the module at installation.
 
 ```sh
 sudo pacman -S --needed base-devel git desktop-file-utils libarchive xz zstd
 ./tools/build-linux --arch
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo pacman -U ./dist/linux/legion-power-0.6.1-1-any.pkg.tar.zst
+sudo pacman -U ./dist/linux/legion-power-0.7.0-1-any.pkg.tar.zst
 ```
 
 The build uses `makepkg`. The distribution package manager resolves the application dependencies during installation.
 
 ## Portable build
 
-Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.6.1.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
+Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.7.0.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
 
 To run from the source directory, try `./legion-power --lang en status` or `./legion-power demo amd-8`. Hardware writes require the installed system helper.
 
@@ -67,9 +71,10 @@ To run from the source directory, try `./legion-power --lang en status` or `./le
 
 - `/usr/bin/python3 -m unittest -v` covers validation, reports, both languages, authorization and operations on mock hardware.
 - `./tests/check-driver` runs the kernel module logic with mock WMI calls under AddressSanitizer and UndefinedBehaviorSanitizer.
+- `./tests/check-vm` runs a diskless, offline QEMU guest with synthetic ACPI tables and DMI. Add `--app-root` to test extracted application and DKMS packages. [Example invocation](verification.md#qemu)
 - `./tests/check-ui` runs GTK on Xvfb. It exercises writes against a test controller. The real system is accessed only for reading. Test screenshots stay under `build/ui/`.
 - `./tests/check-firmware` is optional and requires a local DSDT from a compatible laptop and ACPICA. Keep firmware tables private.
-- `./tools/build-release` builds all formats on one host with DEB, RPM and Arch tooling. Verification also requires `rpmkeys`, `rpm2cpio`, `cpio` and `bsdtar`. The script runs `./tests/check-packages` and collects five artifacts and a single SHA256SUMS in `dist/release/`. Check the version, filenames and hashes before publishing.
+- `./tools/build-release` builds all formats on one host with DEB, RPM and Arch tooling. Verification also requires `rpmkeys`, `rpm2cpio`, `cpio` and `bsdtar`. The script runs `./tests/check-packages` and collects three package pairs, a portable archive and SHA256SUMS in `dist/release/`. Check the version, filenames and hashes before publishing.
 
 The hardware tests `legion-power probe`, `tools/check-gpu` and `tools/install-and-check` without arguments can write real power limits. They are outside the build and compatibility checks.
 

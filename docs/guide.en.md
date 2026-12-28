@@ -10,7 +10,7 @@ Legion Power looks for the Lenovo [GameZone](https://docs.kernel.org/wmi/devices
 
 | Configuration | Coverage |
 |---|---|
-| Legion R9000P ARX8, 82WM, BIOS LPCN62WW | Physical testing on Ubuntu 26.04, Linux 7.0, Ryzen 9 7945HX and RTX 4060. The optional module below supplies additional controls and fan readings. |
+| Legion R9000P ARX8, 82WM, BIOS LPCN62WW | Earlier releases tested on real hardware with Ubuntu 26.04, Linux 7.0, Ryzen 9 7945HX and RTX 4060. The optional module below supplies additional controls and fan readings. |
 | Gen 8–10 with AMD or Intel processors | Six simulated configurations cover different combinations of controls and missing features. Confirm support on the target device. |
 | Other models | Standard Linux interfaces may work. A product name or GPU model alone does not establish support. |
 
@@ -37,7 +37,7 @@ The count shows how many editable values can be copied. Missing values and those
 
 ## Fan control
 
-On **82WM with LPCN62WW and Linux 7.0.x**, install **legion-power-extra-dkms 0.4.0** and connect AC power. In Custom, click **Set fans to full speed** at the bottom of the window. Click **Full speed · Restore auto** to return control to the firmware. These actions take effect immediately and preserve pending edits, power limits and fan curves. Check actual RPM on the **Monitoring** tab. Both fans take a moment to change speed.
+On **82WM with LPCN62WW and Linux 7.0.x**, install **legion-power-extra-dkms 0.5.0** and connect AC power. In Custom, click **Set fans to full speed** at the bottom of the window. Click **Full speed · Restore auto** to return control to the firmware. These actions take effect immediately and preserve pending edits, power limits and fan curves. Check actual RPM on the **Monitoring** tab. Both fans take a moment to change speed.
 
 Use the same button to restore automatic control before leaving Custom. **Revert** only discards draft edits. The fan button is hidden if the firmware switch is unavailable. The CLI commands are `legion-power fans max` and `legion-power fans auto`. Add `--dry-run` to validate an action without writing.
 
@@ -93,24 +93,60 @@ When leaving an editable Custom profile or writing its limits, the app keeps `in
 
 Launch the GUI as a regular user. The system package installs a privileged helper. It first tries non-interactive sudo, then a desktop Polkit agent if the helper could not start. `legion-power auth-check` tests authorization without firmware access. If the driver is disabled, check why before using **Connect** or `legion-power driver`. Loading a module lasts until reboot and leaves startup configuration unchanged.
 
-### Optional module for 82WM
+### Install DKMS
 
-Use this package **only if all three checks match**. Run `./tools/check-compat` and look for model `82WM`, BIOS `LPCN62WW` and Linux `7.0.x`. If the module is already installed at version 0.4.0, only the app needs an update.
+**Legion Gen 8–10 on AMD or Intel, Linux 6.17–7.x, x86-64.** Each distribution has one optional `legion-power-extra-dkms` 0.5.0 package for these models. DKMS builds the source for each target kernel with matching headers. Use just the application if the native interfaces meet your needs.
 
-Download the [application and optional DKMS package](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.1) into one directory. Verify their hashes against `SHA256SUMS`. With Secure Boot enabled the DKMS signing key must be enrolled. See [Ubuntu's Secure Boot documentation](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/).
+Check `uname -r` and run `./tools/check-compat` from the portable archive. Discovery requires a recognized Legion family in DMI and firmware that exposes GameZone, Other Mode and CAP01. The stock GameZone driver handles profiles. The GPU power controls use Lenovo's NVIDIA interface.
+
+Download both packages for your distribution and `SHA256SUMS` from the [0.7.0 release](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0). In that directory run `sha256sum --check --ignore-missing SHA256SUMS` and confirm that **both** packages appear with `OK`.
+
+**Ubuntu, Mint, Debian**
 
 ```sh
-sudo apt install dkms build-essential "linux-headers-$(uname -r)"
-sudo apt install ./legion-power_0.6.1_all.deb ./legion-power-extra-dkms_0.4.0_all.deb
+sudo apt install dkms build-essential "linux-headers-$(uname -r)" \
+  ./legion-power_0.7.0_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
+```
+
+**Fedora**
+
+```sh
+sudo dnf install dkms "kernel-devel-$(uname -r)" \
+  ./legion-power-0.7.0-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
+```
+
+**Arch Linux**
+
+```sh
+sudo pacman -S --needed dkms linux-headers
+sudo pacman -U ./legion-power-0.7.0-1-any.pkg.tar.zst \
+  ./legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst
+```
+
+For `linux-lts` use `linux-lts-headers`. Other kernels require their corresponding headers. If you have updated the kernel, boot it first.
+
+**Connect on any of the three distributions**
+
+```sh
+dkms status
 legion-power driver
 legion-power status
 ```
 
-Avoid `legion-power probe`, `tools/check-gpu` and the no-argument `tools/install-and-check` during routine diagnostics. These hardware tests can change actual limits.
+Check for `legion-power-extra/0.5.0` on your running kernel. If an old module is still loaded, restore automatic fan control, close the app and reboot. With Secure Boot, DKMS needs a trusted signing key. If you see `Key was rejected by service`, check your distribution's key enrollment instructions, such as [Ubuntu Secure Boot](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/).
+
+**Connect** or `legion-power driver` loads the available modules for this boot. The app leaves startup policy, profiles and limits unchanged. Use `legion-power status` for read-only inspection. Avoid `legion-power probe`, `tools/check-gpu` and `tools/install-and-check` during routine diagnostics. These commands can change limits.
+
+### How discovery works
+
+- The module adapts [Linux 7.2 Other Mode](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1326-L1377) and the [Lenovo capability table format](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-capdata.h). It identifies records by ID, reads bounds and increments, and checks current values separately. Discovery never issues a test write.
+- The app keeps working native controls, checks permissions and increments against the firmware, and fills gaps from the companion module. On Linux 6.x a native CPU slot can return zero below a positive minimum. The app can then use the companion if both interfaces allow writes and agree on the range and step. Read-only controls stay read-only.
+- The mode bytes `0xff` and `0x00` can differ between a capability row and its value. When a zero is valid but the address remains ambiguous, the app displays the reading with editing disabled. The address for a zero Boost is known on 82WM with LPCN62WW.
+- Custom limits require AC power. The separate full-speed fan command remains restricted to **82WM with LPCN62WW and Linux 7.0.x**. Up to four tachometers are detected independently. QEMU testing with Ubuntu, Fedora and Arch kernels covers synthetic WMI devices. Each real BIOS still needs confirmation.
 
 ## Uninstall
 
-Restore a preset first if needed. Removing an application package leaves firmware settings unchanged. Remove the optional module, if present, with `sudo apt remove legion-power-extra-dkms`. To remove the app use `sudo apt remove legion-power`, `sudo dnf remove legion-power` or `sudo pacman -R legion-power`.
+Restore automatic fan control and any saved limits you need before uninstalling. Removing software leaves firmware settings unchanged. Use `sudo apt remove legion-power`, `sudo dnf remove legion-power` or `sudo pacman -R legion-power`. To remove the optional module, use the same command with the package name `legion-power-extra-dkms`. Reboot to unload any remaining instance.
 
 ## Technical references
 

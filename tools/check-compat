@@ -35,7 +35,7 @@ def gui():
 def controller(hw, name, guid, modules):
     if (hw.root / "module" / name).is_dir():
         return tr("активен")
-    if not (hw.root / "bus/wmi/devices" / guid).is_dir():
+    if hw.wmi_device(guid) is None:
         return tr("интерфейс WMI не виден")
     if any(modules.glob("kernel/drivers/platform/x86/lenovo/" + name.replace("_", "-") + ".ko*")):
         return tr("интерфейс WMI и модуль найдены, модуль не загружен")
@@ -96,19 +96,31 @@ def hardware(hw, release, modules):
             seen.append(f"  {display:12} {value:>6}{bounds} · {source} · {access} {reason}".rstrip())
         lines.extend([label, *seen] if seen else [tr("{0} — лимиты не обнаружены").format(label)])
     if state.extra:
-        lines.append(tr("Расширение Legion Power подключено."))
+        lines.append(tr("Модуль legion-power-extra {0} подключён.").format(state.extra_version)
+                     if state.extra_version else tr("Расширение Legion Power подключено."))
         if state.extra_version == "0.1.0":
             lines.append(tr(client.UPGRADE_EXTRA))
         elif state.extra_version == "0.2.0":
-            lines.append(tr("Для чтения оборотов обновите legion-power-extra-dkms до версии 0.4.0."))
+            lines.append(tr("Для чтения оборотов обновите legion-power-extra-dkms до версии 0.5.0."))
         elif state.extra_version == "0.3.0":
-            lines.append(tr("Для максимальных оборотов обновите legion-power-extra-dkms до версии 0.4.0."))
+            lines.append(tr("Для максимальных оборотов обновите legion-power-extra-dkms до версии 0.5.0."))
         if state.fan_full_speed is not None:
             lines.append(tr("Вентиляторы — максимум") if state.fan_full_speed else tr("Вентиляторы — авто"))
-    elif core.extra_supported(model, bios, release):
-        lines.append(tr("Для этой конфигурации предусмотрен дополнительный модуль 0.4.0."))
+    elif core.extra_supported(model, bios, release, state.product):
+        lines.append(tr("Для этой модели предусмотрен модуль 0.5.0. Набор параметров зависит от BIOS и драйверов."))
+        missing = [label for label, guid in (("GameZone", core.GAMEZONE), ("Other Mode", core.OTHER),
+                                               ("CAP01", core.CAPABILITIES)) if hw.wmi_device(guid) is None]
+        if state.can_load_extra:
+            lines.append(tr("Модуль установлен. Для подключения выполните legion-power driver."))
+        elif missing:
+            lines.append(tr("Для подключения DKMS не удалось однозначно определить WMI — {0}.").format(
+                ", ".join(missing)))
+        elif not hw.package.is_file():
+            lines.append(tr("Пакет legion-power-extra-dkms можно скачать со страницы релизов."))
+        else:
+            lines.append(tr("Проверьте версию и сборку модуля командой dkms status."))
     else:
-        lines.append(tr("Модуль legion-power-extra-dkms 0.4.0 для этой конфигурации не подходит."))
+        lines.append(tr("Модуль legion-power-extra-dkms 0.5.0 для этой конфигурации не подходит."))
     fans = list((hw.root / "class/hwmon").glob("hwmon*/fan[0-9]*_input"))
     lines.append(tr("Каналов оборотов hwmon — {0}. Для проверки показаний запустите legion-power monitor.").format(len(fans)))
     return lines

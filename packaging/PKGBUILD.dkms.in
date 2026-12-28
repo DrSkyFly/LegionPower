@@ -1,0 +1,19 @@
+pkgname=legion-power-extra-dkms
+pkgver=0.5.0
+pkgrel=1
+pkgdesc='Lenovo Legion Gen 8-10 WMI power and thermal controls (DKMS)'
+url='https://github.com/DrSkyFly/LegionPower'
+arch=('any')
+license=('GPL-2.0-only')
+depends=('dkms>=3.0' 'kmod')
+optdepends=('linux-headers: headers for the stock kernel'
+            'linux-lts-headers: headers for the LTS kernel')
+options=('!strip' '!debug' '!zipman')
+source=("$pkgname-$pkgver.tar.xz")
+sha256sums=('@SOURCE_SHA256@')
+
+# The dkms package supplies pacman hooks for add, upgrade and removal.
+package() {
+    cd "$pkgname-$pkgver"
+    ./packaging/stage-driver "$pkgdir"
+}

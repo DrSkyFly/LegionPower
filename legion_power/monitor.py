@@ -332,14 +332,18 @@ def _drm_gpu(path: Path, name: str, sample: Sample):
                     return
 
 
-def _fans(path: Path, name: str, sample: Sample, lpcn: bool):
+def _fans(path: Path, name: str, sample: Sample, lpcn: bool, lenovo_channels: set[str]):
     for field in sorted(path.glob("fan[0-9]*_input")):
         index = field.name[3:-6]
         prefix = "fan" + index
+        if name == "legion_power" and index in lenovo_channels:
+            continue
         rpm = bounded(integer(field), 0, 30000)
         if (rpm is None or integer(path / (prefix + "_fault")) == 1
                 or integer(path / (prefix + "_enable")) == 0):
             continue
+        if name == "lenovo_wmi_other":
+            lenovo_channels.add(index)
         label = optional(path / (prefix + "_label")).lower()
         # The fixed mapping is only known for this board. On other machines
         # prefer reported labels, or keep channels numbered.
@@ -398,17 +402,17 @@ def hwmon(root: Path, sample: Sample, nvidia: bool):
     if not nvidia and len(gpu_paths) == 1:
         name, path = gpu_paths[0]
         _drm_gpu(path, name, sample)
-    for name, path in chips:
+    # Prefer the kernel tachometer per channel. A missing or unreadable
+    # second tachometer must not hide a valid companion reading.
+    lenovo_channels = set()
+    for name, path in sorted(chips, key=lambda chip: chip[0] == "legion_power"):
         if name in ("coretemp", "k10temp", "zenpower"):
             _cpu_sensors(path, name, sample)
         if name in ("amdgpu", "i915", "xe") and (nvidia or len(gpu_paths) != 1):
             continue
         if name == "nvidia" and sample.gpu_status:
             continue
-        if name == "legion_power" and any(n == "lenovo_wmi_other" and any(p.glob("fan*_input"))
-                                          for n, p in chips):
-            continue
-        _fans(path, name, sample, lpcn)
+        _fans(path, name, sample, lpcn, lenovo_channels)
         _extra_temperatures(path, name, sample, counts)
     if sample.cpu.temp_c is None:
         for zone in (root / "class/thermal").glob("thermal_zone*"):
@@ -422,9 +426,9 @@ def hwmon(root: Path, sample: Sample, nvidia: bool):
             and os.uname().release.startswith("7.0.")):
         version = optional(root / "module/legion_power_extra/version")
         if version in ("0.1.0", "0.2.0"):
-            sample.note = tr("Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.4.0.")
+            sample.note = tr("Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.5.0.")
         elif not version:
-            sample.note = tr("Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.4.0.")
+            sample.note = tr("Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.5.0.")
 
 
 class Sampler:

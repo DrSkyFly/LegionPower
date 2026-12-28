@@ -79,16 +79,16 @@ EN = {
     "Сразу включить максимальные обороты обоих вентиляторов. Правки лимитов останутся в окне.":
         "Run both fans at full speed immediately. Pending edits to limits stay in the window.",
     "Переключение вентиляторов…": "Switching fan mode…",
-    "Для максимальных оборотов обновите legion-power-extra-dkms до версии 0.4.0.":
-        "Update legion-power-extra-dkms to 0.4.0 for full fan speed.",
+    "Для максимальных оборотов обновите legion-power-extra-dkms до версии 0.5.0.":
+        "Update legion-power-extra-dkms to 0.5.0 for full fan speed.",
     "Порог процессора": "CPU threshold",
     "При достижении этого порога прошивка может снизить мощность процессора.":
         "The firmware may reduce CPU power at this temperature.",
     "Порог видеокарты": "GPU threshold",
     "При достижении этого порога прошивка может снизить мощность видеокарты.":
         "The firmware may reduce GPU power at this temperature.",
-    "Для температурных порогов, штатных лимитов и оборотов вентиляторов обновите legion-power-extra-dkms до версии 0.4.0.":
-        "Update legion-power-extra-dkms to 0.4.0 for thermal thresholds, profile defaults and fan speeds.",
+    "Для температурных порогов, штатных лимитов и оборотов вентиляторов обновите legion-power-extra-dkms до версии 0.5.0.":
+        "Update legion-power-extra-dkms to 0.5.0 for thermal thresholds, profile defaults and fan speeds.",
     "CPU · длительный лимит RAPL": "CPU · sustained RAPL limit",
     "CPU · кратковременный лимит RAPL": "CPU · short-term RAPL limit",
     "GPU · действующий лимит NVIDIA": "GPU · enforced NVIDIA limit",
@@ -293,10 +293,10 @@ EN = {
     "об/мин": "RPM",
     "ОЗУ": "RAM",
     "датчик": "sensor",
-    "Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.4.0.":
-        "Update legion-power-extra-dkms to 0.4.0 to read fan speeds.",
-    "Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.4.0.":
-        "Load legion-power-extra-dkms 0.4.0 to read fan speeds.",
+    "Для оборотов вентиляторов обновите модуль legion-power-extra-dkms до версии 0.5.0.":
+        "Update legion-power-extra-dkms to 0.5.0 to read fan speeds.",
+    "Для оборотов вентиляторов нужен подключённый модуль legion-power-extra-dkms 0.5.0.":
+        "Load legion-power-extra-dkms 0.5.0 to read fan speeds.",
     "Демо": "Demo",
     "ОЗУ 1": "RAM 1",
     "ОЗУ 2": "RAM 2",
@@ -389,12 +389,21 @@ EN = {
     " · {0}–{1}, шаг {2} {3}": " · {0}–{1}, step {2} {3}",
     "{0} — лимиты не обнаружены": "{0} — no limits detected",
     "Расширение Legion Power подключено.": "Legion Power extension loaded.",
-    "Для чтения оборотов обновите legion-power-extra-dkms до версии 0.4.0.":
-        "Update legion-power-extra-dkms to 0.4.0 to read fan speeds.",
-    "Для этой конфигурации предусмотрен дополнительный модуль 0.4.0.":
-        "Optional module 0.4.0 is available for this configuration.",
-    "Модуль legion-power-extra-dkms 0.4.0 для этой конфигурации не подходит.":
-        "The legion-power-extra-dkms 0.4.0 module does not support this configuration.",
+    "Модуль legion-power-extra {0} подключён.": "The legion-power-extra {0} module is loaded.",
+    "Для подключения DKMS не удалось однозначно определить WMI — {0}.":
+        "Missing or ambiguous WMI devices required by DKMS — {0}.",
+    "Пакет legion-power-extra-dkms можно скачать со страницы релизов.":
+        "Download the optional legion-power-extra-dkms package from Releases.",
+    "Проверьте версию и сборку модуля командой dkms status.":
+        "Check the module version and build with dkms status.",
+    "Для чтения оборотов обновите legion-power-extra-dkms до версии 0.5.0.":
+        "Update legion-power-extra-dkms to 0.5.0 to read fan speeds.",
+    "Для этой модели предусмотрен модуль 0.5.0. Набор параметров зависит от BIOS и драйверов.":
+        "This model can use module 0.5.0. Available settings depend on the BIOS and drivers.",
+    "Модуль установлен. Для подключения выполните legion-power driver.":
+        "The module package is installed. Run legion-power driver to load it.",
+    "Модуль legion-power-extra-dkms 0.5.0 для этой конфигурации не подходит.":
+        "The legion-power-extra-dkms 0.5.0 module does not support this configuration.",
     "Каналов оборотов hwmon — {0}. Для проверки показаний запустите legion-power monitor.":
         "hwmon fan channels — {0}. Run legion-power monitor to check readings.",
     "Проверка возможностей без записи.": "Read-only compatibility check.",

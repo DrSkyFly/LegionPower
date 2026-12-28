@@ -1,0 +1,17 @@
+#!/bin/bash
+# Keep all three source packages identical. DKMS builds for the target kernel.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest="${1:?Pass an empty package staging directory}"
+[[ -d $dest && ! $dest -ef / && ! -e $dest/usr && ! -L $dest/usr ]] || exit 1
+umask 022
+ver="$(awk '/^Version: / {print $2}' packaging/driver.control)"
+[[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+grep -Fxq "PACKAGE_VERSION=\"$ver\"" driver/dkms.conf
+grep -Fxq "MODULE_VERSION(\"$ver\");" driver/legion_power_extra.c
+for source in driver/{Makefile,dkms.conf,legion_power_extra.c}; do
+    install -Dm644 "$source" "$dest/usr/src/legion-power-extra-$ver/${source##*/}"
+done
+install -Dm644 LICENSE "$dest/usr/share/licenses/legion-power-extra-dkms/LICENSE"
+install -Dm644 /dev/null "$dest/usr/share/legion-power/extra-dkms"
+printf 'Version: %s\n' "$ver" > "$dest/usr/share/legion-power/extra-dkms"

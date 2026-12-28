@@ -18,9 +18,9 @@ def main():
     hw = Hardware()
     state = hw.state()
     if (state.model != "82WM" or state.bios != "LPCN62WW" or not state.editing
-            or not state.extra or state.extra_version != "0.4.0"
+            or not state.extra or state.extra_version not in {"0.4.0", "0.5.0"}
             or getattr(state, "fan_full_speed", None) is not False):
-        sys.exit("Нужны 82WM, LPCN62WW, модуль 0.4.0, питание от сети, Custom и вентиляторы в режиме Авто.")
+        sys.exit("Нужны 82WM, LPCN62WW, модуль 0.4.0 или 0.5.0, питание от сети, Custom и вентиляторы в режиме Авто.")
     channels = [p for p in (hw.root / "class/hwmon").glob("hwmon*")
                 if optional(p / "name") == "legion_power" and
                 [optional(p / f"fan{i}_label") for i in (1, 2)] == ["CPU", "GPU"]]

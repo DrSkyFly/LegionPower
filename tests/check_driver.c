@@ -1,5 +1,6 @@
 /* Compile the driver against a small WMI test double. No privileges or ACPI access. */
 #include <assert.h>
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,7 +21,10 @@ union acpi_object {
 struct kobject { int id; };
 struct attribute { const char *name; };
 struct kobj_attribute { struct attribute attr; void *show; void *store; };
-struct attribute_group { struct attribute **attrs; };
+struct attribute_group {
+    struct attribute **attrs;
+    unsigned short (*is_visible)(struct kobject *, struct attribute *, int);
+};
 static struct kobject *kernel_kobj;
 static bool admin = true, plugged = true, correct_bios = true;
 static int mode = 255, active = 255, calls, writes, bad_row = -1;
@@ -50,8 +54,21 @@ static u32 values[1024];
 #define kfree free
 #define capable(x) admin
 #define power_supply_is_system_supplied() plugged
-#define dmi_match(x,y) correct_bios
-#define wmi_has_guid(x) true
+#define KERNEL_VERSION(a,b,c) (((a)<<16) | ((b)<<8) | (c))
+static int test_kernel = KERNEL_VERSION(7,0,0);
+#define LINUX_VERSION_CODE test_kernel
+enum { DMI_SYS_VENDOR, DMI_PRODUCT_NAME, DMI_PRODUCT_VERSION, DMI_BIOS_VERSION, DMI_PRODUCT_FAMILY };
+static const char *product = "", *family = "";
+static bool generic, other_present = true;
+static int cap_count = 70;
+static const char *dmi_get_system_info(int key)
+{
+    if (key == DMI_PRODUCT_VERSION) return product;
+    if (key == DMI_PRODUCT_FAMILY) return family;
+    return "";
+}
+#define dmi_match(x,y) (correct_bios && ((x) == DMI_SYS_VENDOR || !generic))
+#define wmi_has_guid(x) (strcmp((x), OTHER) || other_present)
 #define BIT(n) (1U << (n))
 #define DECLARE_BITMAP(b,n) bool b[n]
 #define __set_bit(n,b) (b[n] = true)
@@ -117,7 +134,8 @@ static struct device *hwmon_device_register_with_info(struct device *parent, con
     assert(live_devices==1 && parent->parent && !strcmp(name, "legion_power"));
     assert(!info->ops->write && info->info[0]->type==hwmon_fan && !info->info[1]);
     for (int i=0; i<2; ++i) assert(info->info[0]->config[i]==(HWMON_F_INPUT | HWMON_F_LABEL));
-    assert(!info->info[0]->config[2]);
+    assert(info->info[0]->config[2]==HWMON_F_INPUT && info->info[0]->config[3]==HWMON_F_INPUT);
+    assert(!info->info[0]->config[4]);
     if (fail_tach==2) return (void*)-1;
     live_devices++;
     return calloc(1,sizeof(struct device));
@@ -128,7 +146,7 @@ static void root_device_unregister(struct device *d)
 { assert(live_devices==1 && d->parent); live_devices--; free(d); }
 #include "driver-body.c"
 
-static u32 caps[70][6] = {
+static u32 caps[128][6] = {
     [0]={0x01010100,1,65,1,60,130}, [1]={0x01010200,1,85,1,60,130},
     [2]={0x01010300,1,125,1,60,130}, [5]={0x01020100,1,55,1,50,105},
     [6]={0x01020200,1,70,1,50,105}, [7]={0x01020300,1,95,1,50,105},
@@ -144,7 +162,7 @@ static u32 caps[70][6] = {
 static int wmi_instance_count(const char *guid)
 {
     if (!strcmp(guid, CAPS00)) return 22;
-    if (!strcmp(guid, CAPS)) return 70;
+    if (!strcmp(guid, CAPS)) return cap_count;
     assert(!strcmp(guid, STEPS));
     return 28;
 }
@@ -155,11 +173,13 @@ static int wmi_query_block(const char *guid, u8 idx, struct acpi_buffer *out)
     out->pointer = o;
     o->type = ACPI_TYPE_BUFFER;
     if (!strcmp(guid, CAPS00)) {
-        assert(idx == 12 || idx == 13 || idx == 14);
-        o->buffer.pointer = (void *)(idx == 12 ? fan_cap : fan_data[idx-13]);
+        static u32 empty[3];
+        assert(idx < 22);
+        o->buffer.pointer = (void *)(idx == 12 ? fan_cap :
+                (idx == 13 || idx == 14) ? fan_data[idx-13] : empty);
         o->buffer.length = 12;
     } else if (!strcmp(guid, CAPS)) {
-        assert(idx < 70);
+        assert(idx < cap_count && idx < ARRAY_SIZE(caps));
         o->buffer.pointer = (void *)caps[idx];
         o->buffer.length = short_reply ? 23 : 24;
     } else {
@@ -172,6 +192,8 @@ static int wmi_query_block(const char *guid, u8 idx, struct acpi_buffer *out)
     }
     return 0;
 }
+static u32 transport[18], reading[18], last_set;
+
 static int wmi_evaluate_method(const char *guid, int instance, u32 id,
                                struct acpi_buffer *in, struct acpi_buffer *out)
 {
@@ -189,6 +211,7 @@ static int wmi_evaluate_method(const char *guid, int instance, u32 id,
     assert(!strcmp(guid, OTHER));
     u32 *a = in->pointer;
     if (a[0]==0x04020000) {
+        assert(!generic);
         assert(power_lock == 1);
         if (id==17) {
             assert(in->length==4);
@@ -202,8 +225,27 @@ static int wmi_evaluate_method(const char *guid, int instance, u32 id,
         return 0;
     }
     if (a[0]==0x04030001 || a[0]==0x04030002) {
-        assert(id==17 && in->length==4);
+        assert(id==17 && in->length==(generic?8:4));
         o->integer.value = fan_rpm[a[0]-0x04030001];
+        return 0;
+    }
+    if (generic) {
+        assert(in->length == 8 && power_lock == 1);
+        for (size_t j=0; j<ARRAY_SIZE(transport); ++j) {
+            if (a[0] != transport[j]) continue;
+            if (id == 17) {
+                assert(!a[1]);
+                o->integer.value = reading[j];
+            } else {
+                assert(id == 18 && mode == 255 && plugged && admin);
+                last_set = a[0];
+                reading[j] = a[1];
+                writes++;
+            }
+            return 0;
+        }
+        /* An unsupported mode can return a successful zero. */
+        assert(id == 17);
         return 0;
     }
     assert(!(a[0] & 0xffff));
@@ -271,11 +313,139 @@ static void check_preset(int index, int profile, const char *expected)
 {
     char buf[64];
     int was = calls;
-    struct kobj_attribute *file = &files[6 + profile];
+    struct kobj_attribute *file = &files[FIRST_PRESET + profile];
     assert(!file->store);
     ssize_t rc = preset_show(features[index].obj, file, buf);
     assert(expected ? rc > 0 && !strcmp(buf, expected) : rc == -ENODATA);
     assert(calls == was);
+}
+
+/* IDs are independent of the driver's allowlist. Exercise the four possible
+ * CAP01 / current_value mode combinations on all six simulated machines. */
+static const struct { const char *name; u32 id; } spec[] = {
+    {"ppt_cpu_cl",0x01060000}, {"gpu_nv_ppab",0x02010000},
+    {"gpu_nv_ctgp",0x02020000}, {"gpu_nv_ac_offset",0x02040000},
+    {"gpu_nv_cpu_boost",0x020b0000}, {"cpu_temp",0x01040000},
+    {"gpu_temp",0x02030000}, {"ppt_pl1_spl",0x01020000},
+    {"ppt_pl2_sppt",0x01010000}, {"ppt_pl3_fppt",0x01030000},
+    {"ppt_pl4_ipl",0x01090000}, {"ppt_pl1_apu_spl",0x01050000},
+    {"ppt_pl1_tau",0x01070000}, {"ppt_pl1_spl_cl",0x01020001},
+    {"ppt_pl2_sppt_cl",0x01010001}, {"ppt_pl3_fppt_cl",0x01030001},
+    {"ppt_pl4_ipl_cl",0x01090001}, {"gpu_nv_bpl",0x020a0000},
+};
+
+static void seed_table(unsigned variant)
+{
+    memset(caps, 0, sizeof(caps));
+    for (size_t j=0; j<ARRAY_SIZE(spec); ++j) {
+        const u32 id = spec[j].id;
+        unsigned scenario = (variant + j) % 4;
+        u32 row[6] = {id | (scenario & 1 ? 0xff00 : 0), 7, 80, 5, 65, 95};
+        u32 preset[6] = {id | 0x0200, 1, 75, 0, 65, 95};
+        transport[j] = id | (scenario & 2 ? 0xff00 : 0);
+        reading[j] = 80;
+        /* Mode rows may precede, follow or be interspersed with unrelated IDs. */
+        memcpy(caps[(j*19+variant)%37], row, sizeof(row));
+        memcpy(caps[40+(17-j)], preset, sizeof(preset));
+    }
+    caps[72][0] = 0x0206ff00; /* boost clock, not a power limit */
+    caps[73][0] = 0x0102ff02; /* unknown type */
+    caps[74][0] = 0x0202e000; /* Extreme */
+    cap_count = 75;
+}
+
+static void check_universal(void)
+{
+    char buf[64];
+    const char *models[] = {
+        "Legion R9000P ARX8", "Legion Pro 5 16IRX8", "Legion Slim 5 16AHP9",
+        "Legion Pro 5 16IRX9", "Legion Pro 7 16AFR10H", "Legion 9 18IAX10"
+    };
+    const char *reject[] = {NULL, "", "Legion", "LOQ 16IRX9", "Legion Go 16IRX9",
+                            "Yoga 16IRX8", "Legion 16IRX11", "Legion Gen7", "Legion 16ARX80",
+                            "Legion 16IRX810", "Legion 7 16ACH6H", "notlegion 16IRX9"};
+    assert(ARRAY_SIZE(features) == ARRAY_SIZE(spec));
+    assert(legion_product("LEGION Gen 10") && legion_product("legion Gen9"));
+    for (size_t i=0; i<ARRAY_SIZE(reject); ++i) assert(!legion_product(reject[i]));
+    generic = true;
+    fan_data[0][1] = 3;
+    fan_data[1][0] = 0x04030002;
+    fan_rpm[1] = 3021;
+    fail_id = -1;
+    active = 2; /* 55 is not a portable GameZone method */
+    mode = 255;
+    assert(extra_init()==-ENODEV);
+    product=models[0]; other_present=false;
+    assert(extra_init()==-ENODEV);
+    other_present=true; correct_bios=false;
+    assert(extra_init()==-ENODEV);
+    correct_bios=true;
+    cap_count=256;
+    assert(extra_init()==-ENODEV);
+    for (size_t variant=0; variant<ARRAY_SIZE(models); ++variant) {
+        product=models[variant];
+        seed_table(variant);
+        int before=writes;
+        assert(!extra_init() && !fan_switch_present && !lpcn62 && abi_present);
+        assert(abi_show(power_root, &abi, buf)==2 && !strcmp(buf,"1\n"));
+        assert(writes==before && tach_hwmon);
+        assert(fan_store("1")==-ENODEV);
+        assert(!tach_visible(NULL,hwmon_fan,hwmon_fan_label,1));
+        long rpm;
+        assert(!tach_read(NULL,hwmon_fan,hwmon_fan_input,1,&rpm) && rpm==3021);
+        for (size_t j=0; j<ARRAY_SIZE(spec); ++j) {
+            struct power_feature *f=&features[j];
+            assert(!strcmp(spec[j].name,f->name) && f->obj && f->custom);
+            assert(power_visible(f->obj,NULL,0)==0644);
+            assert(power_visible(f->obj,NULL,6)==0 && power_visible(f->obj,NULL,7)==0444);
+            check_preset(j,1,"75\n");
+            assert(limit_show(f->obj,&files[0],buf)>0 && !strcmp(buf,"80\n"));
+            assert(f->value_id==transport[j]);
+            assert(limit_show(f->obj,&files[WRITE_READY],buf)>0 && !strcmp(buf,"1\n"));
+            assert(store(j,"82")==-ERANGE);
+            assert(store(j,"85")==2 && reading[j]==85 && last_set==transport[j]);
+            assert(store(j,"80")==2 && reading[j]==80);
+        }
+        assert(writes==before+36);
+        remove_power_files();
+        assert(!abi_present && !live_devices && !power_lock);
+    }
+
+    /* A duplicate, broken or GET-only descriptor must not unlock writes
+     * via a mode-zero fallback. No guessing a transport for two zeroes. */
+    seed_table(1);
+    memcpy(caps[60],caps[1],sizeof(caps[60]));
+    caps[61][0]=spec[2].id; caps[61][1]=7;
+    caps[61][2]=80; caps[61][3]=5; caps[61][4]=65; caps[61][5]=95;
+    caps[(2*19+1)%37][1]=3;
+    caps[(1*19+1)%37][4]=0; reading[1]=0;
+    caps[(3*19+1)%37][3]=0;
+    caps[(4*19+1)%37][5]=2000;
+    caps[(5*19+1)%37][5]=126;
+    caps[(6*19+1)%37][1]=1;
+    caps[(7*19+1)%37][2]=22;
+    caps[(8*19+1)%37][0]=0x0206ff00;
+    product=""; family="Legion 7 16IAX10";
+    int before=writes;
+    assert(!extra_init());
+    assert(!features[0].custom);
+    for (int j=3;j<=8;j++) assert(!features[j].custom);
+    assert(power_visible(features[2].obj,NULL,0)==0444 && store(2,"85")==-EPERM);
+    assert(limit_show(features[1].obj,&files[0],buf)>0 && !strcmp(buf,"0\n"));
+    assert(limit_show(features[1].obj,&files[WRITE_READY],buf)>0 && !strcmp(buf,"0\n"));
+    assert(store(1,"5")==-EOPNOTSUPP);
+    mode=2;
+    assert(store(9,"85")==-EBUSY);
+    mode=255;
+    plugged=false;
+    assert(store(9,"85")==-ENOLINK);
+    plugged=true;
+    caps[(9*19+1)%37][0] ^= 1;
+    assert(store(9,"85")==-EINVAL);
+    assert(writes==before && !power_lock);
+    remove_power_files();
+    assert(!live_devices);
+    puts("Gen 8/9/10 AMD + Intel: 18 ID mappings, both mode bytes, reordered and malformed rows OK");
 }
 
 int main(void)
@@ -322,14 +492,18 @@ int main(void)
     plugged=admin=true;
     for (size_t i = 0; i < ARRAY_SIZE(features); ++i) {
         struct power_feature *f = &features[i];
+        if (i >= 10) {
+            assert(!f->obj);
+            continue;
+        }
         assert(f->obj);
-        if (f->preset_only) {
+        if (!f->custom) {
             assert(!f->custom && store(i, "60") == -EPERM);
             assert(limit_show(f->obj, &files[0], buf) == -ENODEV);
             continue;
         }
         values[f->id >> 16] = f->cap.def;
-        for (size_t j = 0; j < ARRAY_SIZE(files) - PRESET_COUNT; j++)
+        for (size_t j = 0; j < 6; j++)
             assert(limit_show(f->obj, &files[j], buf) > 0);
     }
     check_preset(2, 0, "55\n");
@@ -430,6 +604,7 @@ int main(void)
     assert(!extra_init() && !tach_hwmon && !live_devices);
     remove_power_files();
     assert(writes == 8);
+    check_universal();
     puts("WMI driver simulation OK");
     return 0;
 }

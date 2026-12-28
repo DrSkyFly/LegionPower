@@ -1,6 +1,6 @@
 # Legion Power
 
-[English](README.en.md) · **Русский** · [Скачать 0.6.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.1) · [Руководство](docs/guide.md) · [Сборка](docs/build.md)
+[English](README.en.md) · **Русский** · [Скачать 0.7.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0) · [Руководство](docs/guide.md) · [Сборка](docs/build.md)
 
 [![Проверки](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml/badge.svg)](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml)
 
@@ -12,31 +12,32 @@
 
 Снимки сделаны на Legion R9000P ARX8 с Ryzen 9 7945HX и GeForce RTX 4060. Нажмите на изображение, чтобы открыть его в полном размере. Параметры на снимках относятся к этому ноутбуку.
 
-**В версии 0.6.1** можно открыть «Мониторинг», перейти на вкладку «Питание» и затем посмотреть на графике, как изменились показатели за последнюю минуту. Пока график скрыт, приложение продолжает собирать данные без перерисовки. Для обновления с 0.6.0 достаточно установить новый пакет приложения.
+**В версии 0.7.0** один модуль DKMS подходит для проверки Legion Gen 8–10 на AMD и Intel. Он использует логику [драйвера Linux 7.2](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1326-L1377) и определяет доступные лимиты, шаги и температурные пороги по таблицам BIOS. Список настроек у каждого ноутбука свой.
 
 ## Установка
 
-Скачайте **один** файл для своей системы из [релиза](https://github.com/DrSkyFly/LegionPower/releases/latest). Откройте терминал в каталоге загрузки.
+Выберите строку своей системы. Для начала можно установить только приложение. Если штатных функций ядра недостаточно, скачайте также модуль из той же строки. Оба файла устанавливаются [по инструкции для вашей системы](docs/compatibility.md#установка-dkms).
 
-| Система | Пакет | Команда |
+| Система | Приложение 0.7.0 | Дополнительный модуль 0.5.0 |
 |---|---|---|
-| Ubuntu, Mint, Debian | [DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power_0.6.1_all.deb) | `sudo apt install ./legion-power_0.6.1_all.deb` |
-| Fedora | [RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power-0.6.1-1.noarch.rpm) | `sudo dnf install ./legion-power-0.6.1-1.noarch.rpm` |
-| Arch Linux | [Пакет pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power-0.6.1-1-any.pkg.tar.zst) | `sudo pacman -U ./legion-power-0.6.1-1-any.pkg.tar.zst` |
-| Без установки | [Архив](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power-0.6.1.tar.xz) | `tar -xf legion-power-0.6.1.tar.xz` |
+| Ubuntu, Mint, Debian | [Приложение DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power_0.7.0_all.deb) | [Модуль DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms_0.5.0_all.deb) |
+| Fedora | [Приложение RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0-1.noarch.rpm) | [Модуль RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |
+| Arch Linux | [Приложение pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0-1-any.pkg.tar.zst) | [Модуль pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst) |
+| Без установки | [Архив с диагностикой](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0.tar.xz) | — |
 
-Проверьте загруженный файл по [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/SHA256SUMS). Если скачаны только нужные пакеты и список сумм, выполните `sha256sum --check --ignore-missing SHA256SUMS`. Убедитесь, что напротив выбранного файла есть отметка `OK`.
+Проверьте загруженный файл по [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/SHA256SUMS). Если скачаны только нужные пакеты и список сумм, выполните `sha256sum --check --ignore-missing SHA256SUMS`. Убедитесь, что напротив выбранного файла есть отметка `OK`.
 
 После установки откройте **Legion Power** через меню приложений или запустите `legion-power` от обычного пользователя. В верхнем левом углу можно выбрать **Русский**, **English** или язык системы.
 
-> Дополнительный модуль **legion-power-extra-dkms 0.4.0** предназначен только для **82WM с BIOS LPCN62WW и ядром 7.0.x**. Для остальных моделей установите только приложение. [Проверка модели и установка модуля](docs/compatibility.md#особый-случай-82wm)
+> Для DKMS нужны Linux 6.17–7.x на x86-64, заголовки вашего ядра и совместимая прошивка Lenovo WMI. После установки нажмите **Подключить** или выполните `legion-power driver`. Модуль загружается по запросу и дополняет штатные драйверы. **Максимальные обороты** доступны только на 82WM с BIOS LPCN62WW и ядром 7.0.x.
 
 ## Что поддерживает мой ноутбук
 
 Из распакованного архива можно проверить доступные функции без прав администратора и без записи в прошивку.
 
 ```sh
-cd legion-power-0.6.1
+tar -xf legion-power-0.7.0.tar.xz
+cd legion-power-0.7.0
 ./tools/check-compat
 ./legion-power status
 ./legion-power monitor
@@ -44,7 +45,7 @@ cd legion-power-0.6.1
 
 Приложение находит профили GameZone и параметры Other Mode по интерфейсам ядра. Список зависит от BIOS, ядра, текущего профиля и питания. Установка графических библиотек сама по себе не добавляет аппаратных функций.
 
-- На **82WM / LPCN62WW** проверены реальные показания и управление лимитами в Ubuntu 26.04.
+- На **82WM / LPCN62WW** в Ubuntu 26.04 проверены показания, изменение лимитов и управление вентиляторами в предыдущих версиях. Новая версия модуля прошла [тесты на реальных ядрах в QEMU](docs/verification.md) с имитацией прошивки.
 - Наборы параметров **Gen 8–10 на AMD и Intel** дополнительно проверены на имитаторах. Поддержку конкретной прошивки можно уточнить по [таблице совместимости](docs/compatibility.md).
 - Для окна нужны Python 3.10+, PyGObject, GTK 4.14+ и libadwaita 1.5+. Для записи настроек установите системный пакет. Проект не связан с Lenovo.
 

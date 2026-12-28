@@ -186,6 +186,39 @@ def check_sparse(win):
     assert page.get_hadjustment().get_upper() <= page.get_hadjustment().get_page_size() + 1
 
 
+def check_universal_controls(app):
+    rig = Rig(extra=False, vendor="GenuineIntel")
+    rig.release = "6.18.71-2-lts"
+    rig.native.parent.rename(rig.root / "parked")
+    put(rig.dmi / "product_name", "TEST")
+    put(rig.dmi / "product_version", "Legion Pro 7 16IAX10H")
+    put(rig.dmi / "bios_version", "TEST01WW")
+    put(rig.extra / "abi_version", 1)
+    put(rig.root / "module/legion_power_extra/version", "0.5.0")
+    for key, data in demo._CONTROLS.items():
+        path = rig.limit(key, rig.extra, data)
+        put(path / "write_ready", 0 if key in ("boost", "cpu_temp") else 1)
+        put(path / "profile_balanced", data[0])
+    win = Window(app, rig, lambda request: execute(rig, request))
+    win.set_default_size(638, 730)
+    win.present()
+    wait(win)
+    assert set(win.rows) == set(ATTRS) and len(win.rows) == 18
+    assert not win.fan_button.get_visible() and win.copy_button.get_sensitive()
+    assert not hasattr(win.rows["boost"], "spin") and not hasattr(win.rows["cpu_temp"], "spin")
+    assert win.rows["ctgp"].spin.get_adjustment().get_step_increment() == 5
+    assert win.scroll.get_hadjustment().get_upper() <= win.scroll.get_hadjustment().get_page_size() + 1
+    assert win.scroll.get_vadjustment().get_upper() > win.scroll.get_vadjustment().get_page_size()
+    win.rows["ctgp"].spin.set_value(85)
+    assert win.changes == {"ctgp": 85} and not rig.writes
+    win.apply.emit("clicked")
+    wait(win)
+    assert rig.writes == [("gpu_nv_ctgp", "85")] and rig.state().values()["ctgp"] == 85
+    win.close()
+    pump()
+    rig.close()
+
+
 def check_demo(app):
     with patch("legion_power.ui.physical_names", side_effect=AssertionError("real devices")), \
             patch.object(client, "snapshot_path", side_effect=AssertionError("real presets")), \
@@ -438,6 +471,7 @@ def check():
     app = Adw.Application(application_id="org.example.LegionPowerTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register(None)
     load_style()
+    check_universal_controls(app)
     check_custom_controls(app)
     rig = Rig()
     for key, n in {"spl": 70, "sppt": 85, "fppt": 102, "cross": 55, "ctgp": 80,

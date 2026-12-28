@@ -1,5 +1,12 @@
 # Изменения · Changelog
 
+## [0.7.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0)
+
+- Модуль DKMS 0.5.0 для Legion Gen 8–10 на AMD и Intel определяет по таблицам прошивки до 18 параметров, штатные значения профилей и до четырёх тахометров. Логика распознавания перенесена из Linux 7.2. Для Ubuntu, Fedora и Arch Linux доступны отдельные пакеты приложения и модуля.
+- Распознаются оба варианта имён WMI. Приложение сверяет шаги и доступ на запись с прошивкой. Исправлена обработка пустых ячеек CPU в Linux 6.x. Максимальные обороты по-прежнему доступны только на 82WM с LPCN62WW и Linux 7.0.x. [Установка](docs/compatibility.md#установка-dkms) · [Что проверено](docs/verification.md)
+- DKMS 0.5.0 adapts Linux 7.2 discovery for AMD and Intel Legion Gen 8–10 laptops. Firmware supplies up to 18 settings, factory profile defaults and up to four tachometers. Ubuntu, Fedora and Arch Linux each get an application package and a matching optional DKMS package.
+- Both WMI naming schemes are supported. The app checks increments and write permissions against firmware and handles empty CPU slots on Linux 6.x. Full fan speed still requires 82WM with LPCN62WW and Linux 7.0.x. [Install](docs/guide.en.md#install-dkms) · [Verification](docs/verification.md)
+
 ## [0.6.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.1)
 
 - После первого открытия «Мониторинга» датчики продолжают опрашиваться на вкладке «Питание». Смена вкладки больше не создаёт разрывов на графике. Скрытый график обновляется при возврате. Ручная пауза сохраняется.

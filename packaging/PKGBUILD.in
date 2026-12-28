@@ -1,12 +1,12 @@
 pkgname=legion-power
-pkgver=0.6.1
+pkgver=0.7.0
 pkgrel=1
 pkgdesc='Lenovo Legion power profile and Custom limit controller'
 url='https://github.com/DrSkyFly/LegionPower'
 arch=('any')
 license=('GPL-2.0-only')
 depends=('python>=3.10' 'python-gobject' 'gtk4>=4.14' 'libadwaita>=1.5' 'polkit' 'kmod')
-options=('!strip' '!debug')
+options=('!strip' '!debug' '!zipman')
 source=("$pkgname-$pkgver.tar.xz")
 sha256sums=('@SOURCE_SHA256@')
 

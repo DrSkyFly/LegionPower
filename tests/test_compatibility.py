@@ -24,11 +24,14 @@ class CompatibilityTest(unittest.TestCase):
             (rig.root / "module" / driver).mkdir(parents=True)
         return rig
 
-    def test_exact_firmware_and_version(self):
+    def test_eligibility_distinguishes_legacy_and_universal(self):
         rig = self.make(extra=False)
         self.assertIn("предусмотрен", self.report(rig, "7.0.0-56-generic"))
-        self.assertIn("не подходит", self.report(rig, "7.1.1"))
+        self.assertIn("предусмотрен", self.report(rig, "7.1.1"))
+        self.assertIn("не подходит", self.report(rig, "6.16.0"))
         put(rig.dmi / "bios_version", "LPCN65WW")
+        self.assertIn("предусмотрен", self.report(rig, "7.0.0-56-generic"))
+        put(rig.dmi / "product_version", "Legion 5 16ACH6H")
         self.assertIn("не подходит", self.report(rig, "7.0.0-56-generic"))
 
     def test_extra_and_native_sources(self):
@@ -36,6 +39,18 @@ class CompatibilityTest(unittest.TestCase):
         self.assertEqual(text.count("· DKMS ·"), 5)
         self.assertEqual(text.count("· ядро ·"), 3)
         self.assertIn("0 Вт · 0–25, шаг 5 Вт · DKMS · редактор доступен", text)
+
+    def test_module_diagnostics_distinguish_missing_bus_package_and_loaded(self):
+        rig = self.make(extra=False)
+        self.assertIn("CAP01", self.report(rig))
+        for i, guid in enumerate((core.GAMEZONE, core.OTHER, core.CAPABILITIES)):
+            (rig.root / "bus/wmi/devices" / f"{guid}-{i}").mkdir(parents=True)
+        self.assertIn("со страницы релизов", self.report(rig))
+        put(rig.package, "Version: 0.5.0")
+        self.assertIn("legion-power driver", self.report(rig))
+        put(rig.extra / "abi_version", 1)
+        put(rig.root / "module/legion_power_extra/version", "0.5.0")
+        self.assertIn("legion-power-extra 0.5.0", self.report(rig))
 
     def test_platform_names_do_not_include_pci_ids_or_serial(self):
         rig = self.make()
@@ -59,7 +74,7 @@ class CompatibilityTest(unittest.TestCase):
         self.assertIn("ctgp", text)
         self.assertNotIn("boost", text)
         self.assertEqual(text.count("· ядро ·"), 4)
-        self.assertIn("не подходит", text)
+        self.assertIn("предусмотрен", text)
 
     def test_native_all_and_invalid_step(self):
         rig = self.make(extra=False)

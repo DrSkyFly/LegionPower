@@ -35,7 +35,7 @@ LABELS = {
     "gpu_temp": ("Порог видеокарты", "GPU", "При достижении этого порога прошивка может снизить мощность видеокарты."),
 }
 UPGRADE_EXTRA = ("Для температурных порогов, штатных лимитов и оборотов вентиляторов обновите "
-                 "legion-power-extra-dkms до версии 0.4.0.")
+                 "legion-power-extra-dkms до версии 0.5.0.")
 
 
 def label_for(key: str, vendor: str) -> tuple[str, str, str]:
@@ -91,7 +91,7 @@ def status(state: State) -> dict:
             "mode": state.mode, "choices": state.choices, "ac": state.ac, "extra": state.extra,
             "profile_writable": state.profile_writable, "extra_version": state.extra_version or None,
             "fan_full_speed": state.fan_full_speed, "presets": state.presets,
-            "can_load": state.can_load, "can_load_other": state.can_load_other,
+            "can_load": state.can_load, "can_load_other": state.can_load_other, "can_load_extra": state.can_load_extra,
             "limits": {k: {"value": v.value, "min": v.low, "max": v.high,
                            "step": v.step, "raw_step": v.raw_step, "default": v.default,
                            "unit": core.json_unit(k), "attribute": ATTRS[k], "preset": v.preset,
@@ -114,7 +114,8 @@ def report(state: State, release: str) -> dict:
             "mode": state.mode if state.mode in MODES else None,
             "choices": [k for k in state.choices if k in MODES],
             "can_load": state.can_load, "can_load_other": state.can_load_other,
-            "extra": state.extra, "limits": data["limits"]}
+            "can_load_extra": state.can_load_extra, "extra": state.extra,
+            "extra_version": state.extra_version or None, "limits": data["limits"]}
 
 
 def copy_profile(state: State, mode: str, changes: dict[str, int]) -> dict[str, int]:
@@ -288,6 +289,8 @@ def describe(state: State, readings: dict[str, float] | None = None) -> str:
             tr("Доступны — ") + (", ".join(state.choices) or tr("нет профилей"))]
     if state.can_connect():
         rows.append(tr("Для подключения доступных драйверов выполните legion-power driver."))
+    if state.extra and state.extra_version and not state.simulated:
+        rows.append(tr("Модуль legion-power-extra {0} подключён.").format(state.extra_version))
     if state.extra_version == "0.1.0":
         rows.append(tr(UPGRADE_EXTRA))
     if state.simulated:

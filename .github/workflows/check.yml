@@ -43,3 +43,8 @@ jobs:
           "$tmp/legion-power" --lang ru demo amd-8 --text
           dpkg-deb -x dist/legion-power_*_all.deb "$tmp/deb"
           diff -r --exclude=__pycache__ legion_power "$tmp/deb/usr/lib/legion-power/legion_power"
+          dpkg-deb -x dist/legion-power-extra-dkms_*_all.deb "$tmp/module"
+          version="$(awk '/^Version: / {print $2}' packaging/driver.control)"
+          for file in dkms.conf Makefile legion_power_extra.c; do
+            cmp "driver/$file" "$tmp/module/usr/src/legion-power-extra-$version/$file"
+          done

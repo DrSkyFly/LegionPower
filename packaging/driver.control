@@ -1,13 +1,13 @@
 Package: legion-power-extra-dkms
-Version: 0.4.0
+Version: 0.5.0
 Architecture: all
 Section: kernel
 Priority: optional
 Maintainer: Legion Power <admin@drskyfly.github.io>
 Homepage: https://github.com/DrSkyFly/LegionPower
 Depends: dkms (>= 3.0), kmod
-Description: Additional Lenovo WMI power attributes for Legion 82WM
- Optional DKMS module for Linux 7.0, firmware LPCN62WW. Exposes validated
- power and thermal limits, read-only standard profile values from BIOS
- and read-only CPU and GPU tachometers via hwmon. Includes a dedicated
- firmware switch for full fan speed in Custom on AC power.
+Description: Lenovo Legion Gen 8-10 WMI power and thermal controls (DKMS)
+ Optional companion for Linux 6.17 and later on x86-64. Discovers power
+ limits, temperature thresholds, profile defaults and fan tachometers from
+ firmware capability tables. Full fan speed is restricted to the verified
+ 82WM with LPCN62WW and Linux 7.0.x. Requires matching kernel headers.

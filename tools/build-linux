@@ -1,5 +1,5 @@
 #!/bin/bash
-# Repackage the same userspace app for Linux. No DKMS or hardware tests.
+# Package the portable app and optional native app/DKMS pairs without installation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 022
@@ -8,7 +8,7 @@ case "${1:-}" in
     *) echo "Usage: tools/build-linux [--rpm|--arch|--all]" >&2; exit 2 ;;
 esac
 desktop-file-validate packaging/local.legionpower.LegionPower.desktop
-export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1798329600}"
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1798416000}"
 name="legion-power-$(awk '/^Version: / {print $2}' packaging/app.control)"
 tmp="$(mktemp -d /tmp/legion-power.XXXXXXXX)"
 out="$PWD/dist/linux"
@@ -25,22 +25,45 @@ install -Dm644 docs/portable.en.md "$tmp/$name/INSTALL.en.md"
 tar -C "$tmp" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
     -cJf "$tmp/$name.tar.xz" "$name"
 artifacts=("$name.tar.xz")
-if [[ ${1:-} == --rpm || ${1:-} == --all ]]; then
+module="legion-power-extra-dkms-$(awk '/^Version: / {print $2}' packaging/driver.control)"
+if [[ -n ${1:-} ]]; then
+    for file in driver/{Makefile,dkms.conf,legion_power_extra.c} packaging/driver.control LICENSE; do
+        install -Dm644 "$file" "$tmp/$module/$file"
+    done
+    install -Dm755 packaging/stage-driver "$tmp/$module/packaging/stage-driver"
+    tar -C "$tmp" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+        -cJf "$tmp/$module.tar.xz" "$module"
+fi
+
+build_rpm() {
+    local package=$1 spec=$2
     rpmbuild -bb --define "_topdir $tmp/rpm" --define "_sourcedir $tmp" \
         --define "_dbpath $tmp/db" --define "_tmppath $tmp" --define "_buildhost localhost" \
         --define "use_source_date_epoch_as_buildtime 1" \
         --define "build_mtime_policy clamp_to_source_date_epoch" \
-        --define "_rpmformat 4" packaging/legion-power.spec
-    cp "$tmp/rpm/RPMS/noarch/$name-1.noarch.rpm" "$tmp/"
-    artifacts+=("$name-1.noarch.rpm")
+        --define "_rpmformat 4" "$spec"
+    cp "$tmp/rpm/RPMS/noarch/$package-1.noarch.rpm" "$tmp/"
+    artifacts+=("$package-1.noarch.rpm")
+}
+
+build_arch() {
+    local package=$1 template=$2 checksum directory
+    directory=$(mktemp -d "$tmp/arch.XXXXXXXX")
+    checksum="$(sha256sum "$tmp/$package.tar.xz" | cut -d' ' -f1)"
+    sed "s/@SOURCE_SHA256@/$checksum/" "$template" > "$directory/PKGBUILD"
+    # Both builds stage sources only. Resolve dependencies on the target.
+    (cd "$directory" && PACKAGER="Legion Power <admin@drskyfly.github.io>" PKGEXT=.pkg.tar.zst \
+        BUILDDIR="$directory" SRCDEST="$tmp" PKGDEST="$tmp" makepkg --nodeps --nosign --nocolor)
+    artifacts+=("$package-1-any.pkg.tar.zst")
+}
+
+if [[ ${1:-} == --rpm || ${1:-} == --all ]]; then
+    build_rpm "$name" packaging/legion-power.spec
+    build_rpm "$module" packaging/legion-power-extra-dkms.spec
 fi
 if [[ ${1:-} == --arch || ${1:-} == --all ]]; then
-    checksum="$(sha256sum "$tmp/$name.tar.xz" | cut -d' ' -f1)"
-    sed "s/@SOURCE_SHA256@/$checksum/" packaging/PKGBUILD.in > "$tmp/PKGBUILD"
-    # Pure Python. Cross-packaging doesn't require the target GTK on this host.
-    (cd "$tmp" && PACKAGER="Legion Power" PKGEXT=.pkg.tar.zst \
-        BUILDDIR="$tmp" SRCDEST="$tmp" PKGDEST="$tmp" makepkg --nodeps --nosign --nocolor)
-    artifacts+=("$name-1-any.pkg.tar.zst")
+    build_arch "$name" packaging/PKGBUILD.in
+    build_arch "$module" packaging/PKGBUILD.dkms.in
 fi
 for target in "${artifacts[@]}"; do
     install -m644 "$tmp/$target" "$out/"

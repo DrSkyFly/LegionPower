@@ -1,0 +1,361 @@
+#!/usr/bin/python3 -IB
+"""Boot a diskless, offline Linux guest with a synthetic Lenovo WMI device.
+
+The guest is the only place where this test loads modules or changes a limit.
+No ACPI data, DMI strings or disks from the host are passed to QEMU.
+"""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+from uuid import UUID
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--kernel", required=True, type=Path, help="readable x86-64 kernel image")
+parser.add_argument("--extra", required=True, type=Path, help="module built for this exact kernel")
+parser.add_argument("--modules", type=Path, help="directory with the guest kernel modules")
+parser.add_argument("--busybox", default="/usr/bin/busybox", type=Path, help="static binary")
+parser.add_argument("--app-root", type=Path, help="directory with extracted app and DKMS packages")
+parser.add_argument("--bios", type=Path)
+parser.add_argument("--roms", type=Path)
+parser.add_argument("--cpu", choices=("amd", "intel"), default="intel")
+parser.add_argument("--generation", choices=(8, 9, 10), type=int)
+parser.add_argument("--battery", action="store_true", help="emulate a disconnected AC adapter")
+args = parser.parse_args()
+if os.geteuid() == 0:
+    parser.error("Use an unprivileged user")
+generation = args.generation or (10 if args.cpu == "amd" else 9)
+models = {
+    "amd": ("Legion Pro 5 16ARX8", "Legion Slim 5 16AHP9", "Legion Pro 7 16AFR10H"),
+    "intel": ("Legion Pro 7 16IRX8H", "Legion Pro 5 16IRX9", "Legion 9 18IAX10"),
+}
+
+# No firmware from an actual laptop. Deliberately scrambled rows, GET-only
+# CPU temperature, a zero Boost, a duplicate ID and an unknown clock command.
+caps = [
+    (0x02020200, 1, 75, 0, 60, 110),
+    (0x01040000, 3, 95, 1, 85, 100),
+    (0x0102ff00, 7, 60, 1, 40, 100),
+    (0x0202ff00, 0x407, 80, 1, 60, 110),
+    (0x0102ff01, 7, 45, 1, 30, 95),
+    (0x0206ff00, 7, 10, 1, 1, 20),
+    (0x0201ff00, 7, 0, 5, 0, 25),
+    (0x0204ff00, 7, 10, 1, 0, 20),
+    (0x0204ff00, 7, 20, 1, 0, 25),
+]
+fans = [(0x04030002, 3, 1), (0x04020000, 7, 0), (0x04030001, 3, 1)]
+steps = [(0x0202ff00, n) for n in range(60, 111, 5)]
+
+
+def buffer(data):
+    return "Buffer () { " + ",".join(hex(byte) for byte in data) + " }"
+
+
+def acpi():
+    blocks = [
+        ("887B54E3-DDDC-4B2C-8B88-68A26A8835D0", "AA", 1, 2),
+        ("DC2A8805-3A8C-41BA-A6F7-092E0089CD3B", "B5", 1, 2),
+        ("7A8F5407-CB67-4D6E-B547-39B3BE018154", "A8", len(caps), 0),
+        ("362A3AFE-3D96-4665-8530-96DAD5BB300E", "A7", len(fans), 0),
+        ("91433B17-B7B7-4640-BB40-34C67349FBEC", "ST", len(steps), 0),
+    ]
+    wdg = b"".join(UUID(guid).bytes_le + name.encode() + bytes([n, flags])
+                   for guid, name, n, flags in blocks)
+    tables = ""
+    for name, rows in (("A8", caps), ("A7", fans), ("ST", steps)):
+        tables += f"Method (WQ{name}, 1, Serialized) {{\n"
+        for index, row in enumerate(rows):
+            data = buffer(struct.pack("<" + "I"*len(row), *row))
+            tables += f"If (Arg0 == {index}) {{Return ({data})}}\n"
+        tables += "Return (Buffer () {0}) }\n"
+    return r'''
+DefinitionBlock ("", "SSDT", 2, "TEST", "LPOWER", 1)
+{
+    Scope (\_SB) {
+        Device (TEST) {
+            Name (_HID, EisaId ("PNP0C14"))
+            Name (_UID, 0x20)
+            Name (_WDG, @WDG@)
+            Name (PROF, 0xFF)
+            Name (CTGP, 90)
+            Name (CROS, 45)
+            Method (WMAA, 3, Serialized) {
+                If (Arg1 == 43) {Return (5)}
+                If (Arg1 == 44) {PROF = ToInteger (Arg2)}
+                If (Arg1 == 45) {Return (PROF)}
+                Return (Zero)
+            }
+            Method (WMB5, 3, Serialized) {
+                CreateDWordField (Arg2, Zero, FID0)
+                If (Arg1 == 17) {
+                    If (FID0 == 0x02020000) {Return (CTGP)}
+                    If (FID0 == 0x0104FF00) {Return (95)}
+                    If (FID0 == 0x0102FF01) {Return (CROS)}
+                    If (FID0 == 0x01020000) {Return (60)}
+                    If (FID0 == 0x04030001) {Return (2500)}
+                    If (FID0 == 0x04030002) {Return (3500)}
+                }
+                If ((Arg1 == 18) && (PROF == 0xFF)) {
+                    CreateDWordField (Arg2, 4, VAL0)
+                    If (FID0 == 0x02020000) {CTGP = VAL0}
+                    If (FID0 == 0x0102FF01) {CROS = VAL0}
+                }
+                Return (Zero)
+            }
+            @TABLES@
+        }
+        Device (ADP0) {
+            Name (_HID, "ACPI0003")
+            Name (_UID, 1)
+            Method (_PSR, 0) {Return (@ONLINE@)}
+        }
+    }
+}
+'''.replace("@WDG@", buffer(wdg)).replace("@TABLES@", tables).replace("@ONLINE@", "0" if args.battery else "1")
+
+
+INIT = r"""#!/bin/busybox sh
+[ "$$" = 1 ] && [ -f /test-guest ] || exit 1
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc none /proc
+mount -t sysfs none /sys
+mount -t devtmpfs none /dev
+trap 'echo TEST-FAILED; dmesg | tail -40; poweroff -f' EXIT
+set -ex
+for mod in /mod/*.ko; do
+    if [ "$mod" = /mod/99-extra.ko ] && [ -f /test.py ]; then
+        python -ISB /test.py before
+    fi
+    insmod "$mod"
+done
+if [ -f /test.py ]; then python -ISB /test.py after; fi
+set +x
+echo "WMI paths" /sys/bus/wmi/devices/*
+echo "Kernel attributes" /sys/class/firmware-attributes/*/attributes/*
+echo "Power supplies" /sys/class/power_supply/*
+echo "Fan sensors" /sys/class/hwmon/*/fan*_input
+set -x
+t=/sys/kernel/legion_power_extra
+p=$(echo /sys/class/platform-profile/platform-profile-*/profile)
+[ "$(cat "$p")" = custom ]
+[ "$(cat "$t/abi_version")" = 1 ]
+[ ! -e "$t/fan_full_speed" ]
+[ ! -d "$t/dgpu_boost_clk" ]
+[ ! -d "$t/gpu_nv_ac_offset" ]
+[ "$(cat "$t/cpu_temp/current_value")" = 95 ]
+[ "$(stat -c %a "$t/cpu_temp/current_value")" = 444 ]
+[ "$(cat "$t/gpu_nv_ppab/current_value")" = 0 ]
+[ "$(cat "$t/gpu_nv_ppab/write_ready")" = 0 ]
+if echo 5 > "$t/gpu_nv_ppab/current_value"; then exit 1; fi
+[ "$(cat "$t/ppt_pl1_spl/current_value")" = 60 ]
+if [ -e /test-battery ]; then
+    [ "$(cat /sys/class/power_supply/ADP0/online)" = 0 ]
+    if echo 85 > "$t/gpu_nv_ctgp/current_value"; then exit 1; fi
+    [ "$(cat "$t/gpu_nv_ctgp/current_value")" = 90 ]
+    rmmod legion_power_extra
+    trap - EXIT
+    echo TEST-PASSED
+    poweroff -f
+    exit 0
+fi
+x=$t/ppt_pl1_spl_cl/current_value
+[ "$(cat "$x")" = 45 ]
+echo 50 > "$x"
+[ "$(cat "$x")" = 50 ]
+[ "$(cat "$t/ppt_pl1_spl/current_value")" = 60 ]
+echo 45 > "$x"
+g=$t/gpu_nv_ctgp
+[ "$(cat "$g/profile_balanced")" = 75 ]
+[ ! -e "$g/profile_performance" ]
+[ "$(cat "$g/scalar_increment")" = 5 ]
+[ "$(cat "$g/current_value")" = 90 ]
+[ "$(cat "$g/write_ready")" = 1 ]
+if echo 93 > "$g/current_value"; then exit 1; fi
+echo 85 > "$g/current_value"
+[ "$(cat "$g/current_value")" = 85 ]
+echo 90 > "$g/current_value"
+[ "$(cat "$g/current_value")" = 90 ]
+echo balanced > "$p"
+if echo 80 > "$g/current_value"; then exit 1; fi
+echo custom > "$p"
+[ "$(cat "$g/current_value")" = 90 ]
+for name in /sys/class/hwmon/*/name; do
+    if [ "$(cat "$name")" = legion_power ]; then
+        found=1
+        [ "$(cat "$(dirname "$name")/fan1_input")" = 2500 ]
+        [ "$(cat "$(dirname "$name")/fan2_input")" = 3500 ]
+    fi
+done
+[ "$found" = 1 ]
+rmmod legion_power_extra
+[ ! -e "$t" ] && [ -f "$p" ] || exit 1
+insmod /mod/99-extra.ko
+[ "$(cat "$g/current_value")" = 90 ]
+rmmod legion_power_extra
+set +x
+trap - EXIT
+echo TEST-PASSED
+poweroff -f
+"""
+
+
+# Use the same user-space code as the installed application, entirely inside
+# the guest. Keep the interpreter optional for module-only smoke tests.
+APP = r"""
+import os
+from pathlib import Path
+import sys
+if os.geteuid() or not Path("/test-guest").is_file() or "rdinit=/init" not in Path("/proc/cmdline").read_text():
+    raise SystemExit("VM only")
+sys.path.insert(0, "/app")
+from legion_power import client, core
+hw = core.Hardware()
+s = hw.state()
+print("Application", sys.argv[1], s.vendor, s.mode, s.ac, s.can_load_extra, s.extra,
+      {k:(v.value,v.step,v.editable,v.source) for k,v in s.limits.items()}, flush=True)
+assert s.mode == "custom" and s.ac is (not Path("/test-battery").exists())
+assert f"{s.vendor.lower()}-{s.generation}" == Path("/test-guest").read_text()
+if sys.argv[1] == "before":
+    assert s.can_load_extra and not s.extra
+    raise SystemExit()
+assert s.extra and not s.can_load_extra and s.fan_full_speed is None
+assert s.limits["cpu_temp"].value == 95 and not s.limits["cpu_temp"].editable
+assert s.limits["boost"].value == 0 and not s.limits["boost"].editable
+assert s.limits["ctgp"].step == 5 and s.values()["ctgp"] == 90
+assert s.presets["balanced"]["ctgp"] == 75
+assert s.values()["spl_cl"] == 45 and s.limits["spl"].value == 60
+if not s.ac:
+    assert not s.editing
+    try:
+        client.request(s, "limits", {"ctgp":85})
+    except core.PowerError:
+        print("Application verified AC guard", flush=True)
+        raise SystemExit()
+    raise AssertionError("edit on battery")
+for key, value in (("ctgp",93), ("boost",5), ("cpu_temp",94)):
+    try:
+        client.request(s, "limits", {key:value})
+    except core.PowerError:
+        pass
+    else:
+        raise AssertionError(key)
+for value in (85, 90):
+    core.execute(hw, client.request(hw.state(), "limits", {"ctgp":value}))
+    assert hw.state().values()["ctgp"] == value
+assert hw.state().values() == s.values()
+print("Application verified", s.vendor, s.limits["ctgp"].source, flush=True)
+"""
+
+
+def add_application(guest, root):
+    """Include a minimal host Python runtime and the packaged application."""
+    import re
+    import sys
+    import sysconfig
+
+    def add(src):
+        dst = guest / src.relative_to("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            shutil.copy(src, dst)
+
+    # Only the system interpreter, its standard library and shared libraries.
+    # No user/site packages, preferences or host machine identifiers.
+    stdlib = Path(sysconfig.get_path("stdlib"))
+    executable = Path(sys.executable).resolve()
+    add(executable)
+    (guest / "bin/python").symlink_to(executable)
+    binaries = [executable]
+    for path in stdlib.rglob("*"):
+        if (path.is_symlink() or path.suffix not in {".py", ".so"} or
+                {"site-packages", "dist-packages", "__pycache__", "test", "tests"} & set(path.parts)):
+            continue
+        if path.suffix == ".so":
+            if path.name.split(".")[0] not in {"_struct", "_posixsubprocess", "_json", "_random",
+                                               "_bisect", "_sha2", "_blake2", "_bz2", "_lzma",
+                                               "select", "fcntl", "math", "zlib", "binascii",
+                                               "_heapq", "unicodedata", "array", "_opcode", "_typing"}:
+                continue
+            binaries.append(path)
+        add(path)
+    libs = subprocess.check_output(["ldd", *binaries], text=True, env={"PATH": "/usr/bin:/bin"})
+    for name in set(re.findall(r"(/[^\s]+)\s+\(0x[0-9a-f]+\)", libs)):
+        add(Path(name))
+    (guest / "app/legion_power").mkdir(parents=True)
+    for name in ("__init__", "client", "core", "i18n", "translations"):
+        shutil.copy(root / "usr/lib/legion-power/legion_power" / (name + ".py"), guest / "app/legion_power")
+    (guest / "usr/share/legion-power").mkdir(parents=True)
+    shutil.copy(root / "usr/share/legion-power/extra-dkms", guest / "usr/share/legion-power")
+    (guest / "test.py").write_text(APP)
+
+
+def main():
+    ver = subprocess.check_output(["modinfo", "-F", "vermagic", args.extra], text=True).split()[0]
+    modules = args.modules or Path("/lib/modules") / ver
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        guest = root / "guest"
+        for part in ("bin", "dev", "proc", "sys", "mod"):
+            (guest / part).mkdir(parents=True)
+        (guest / "test-guest").write_text(f"{args.cpu}-{generation}")
+        if args.battery:
+            (guest / "test-battery").touch()
+        if args.app_root:
+            add_application(guest, args.app_root)
+        shutil.copy(args.busybox, guest / "bin/busybox")
+        (guest / "init").write_text(INIT)
+        (guest / "init").chmod(0o755)
+        for i, name in enumerate(("wmi", "platform_profile", "firmware_attributes_class",
+                                  "lenovo-wmi-events", "lenovo-wmi-helpers",
+                                  "lenovo-wmi-capdata", "lenovo-wmi-other", "lenovo-wmi-gamezone")):
+            matches = list((modules / "kernel").rglob(name + ".ko*"))
+            if not matches and name == "lenovo-wmi-capdata":
+                matches = list((modules / "kernel").rglob("lenovo-wmi-capdata01.ko*"))
+            if not matches and name in ("firmware_attributes_class", "platform_profile"):
+                continue  # built into some kernels
+            assert len(matches) == 1, name
+            src = matches[0]
+            dst = guest / "mod" / f"{i:02}-{name}.ko"
+            if src.suffix == ".ko":
+                shutil.copy(src, dst)
+            else:
+                cmd = {".zst": "zstd", ".xz": "xz", ".gz": "gzip"}[src.suffix]
+                with dst.open("wb") as stream:
+                    subprocess.run([cmd, "-dc", src], stdout=stream, check=True)
+        shutil.copy(args.extra, guest / "mod/99-extra.ko")
+        with (root / "test.cpio").open("wb") as stream:
+            paths = [str(p.relative_to(guest)) for p in sorted(guest.rglob("*"))]
+            subprocess.run(["cpio", "--quiet", "-o", "-H", "newc", "--owner=0:0"], cwd=guest,
+                           input=("\n".join(paths)+"\n").encode(), stdout=stream, check=True)
+        (root / "test.asl").write_text(acpi())
+        subprocess.run(["iasl", "test.asl"], cwd=root, check=True, stdout=subprocess.DEVNULL)
+        cpu = "AuthenticAMD" if args.cpu == "amd" else "GenuineIntel"
+        version = models[args.cpu][generation - 8]
+        cmd = ["qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max,vendor="+cpu,
+               "-m", "1024" if args.app_root else "512",
+               "-nodefaults", "-no-user-config", "-nic", "none", "-serial", "stdio", "-display", "none",
+               "-no-reboot", "-smbios", "type=1,manufacturer=LENOVO,product=TEST,version="+version,
+               "-acpitable", f"file={root}/test.aml", "-kernel", args.kernel, "-initrd", root / "test.cpio",
+               "-append", "quiet console=ttyS0 rdinit=/init panic=-1"]
+        if args.bios:
+            cmd += ["-bios", args.bios]
+        if args.roms:
+            cmd += ["-L", args.roms]
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100)
+        output = proc.stdout.decode(errors="replace")
+        if (proc.returncode or "TEST-PASSED" not in output or "Kernel panic" in output or "BUG:" in output
+                or "Initramfs unpacking failed" in output
+                or "TEST-FAILED" in output or (args.app_root and "Application verified" not in output)):
+            raise SystemExit(output[-10000:])
+        for line in output.splitlines():
+            if line.startswith(("Application", "WMI paths", "Kernel attributes", "Power supplies", "Fan sensors")):
+                print(line)
+        print("Guest WMI checks OK", ver, version)
+
+
+if __name__ == "__main__":
+    main()

@@ -25,14 +25,22 @@ class DistributionTest(unittest.TestCase):
     def test_release_links_and_metadata(self):
         self.assertEqual(__version__, APP)
         downloads = {f"legion-power_{APP}_all.deb", f"legion-power-{APP}-1.noarch.rpm",
-                     f"legion-power-{APP}-1-any.pkg.tar.zst", f"legion-power-{APP}.tar.xz", "SHA256SUMS"}
+                     f"legion-power-{APP}-1-any.pkg.tar.zst", f"legion-power-{APP}.tar.xz",
+                     f"legion-power-extra-dkms_{MODULE}_all.deb",
+                     f"legion-power-extra-dkms-{MODULE}-1.noarch.rpm",
+                     f"legion-power-extra-dkms-{MODULE}-1-any.pkg.tar.zst", "SHA256SUMS"}
         for path in (ROOT / "README.md", ROOT / "README.en.md"):
             links = set(re.findall(r"releases/download/v" + re.escape(APP) + r"/([^)]+)", path.read_text()))
             self.assertEqual(links, downloads)
         self.assertIn(f"pkgver={APP}\n", (ROOT / "packaging/PKGBUILD.in").read_text())
         self.assertRegex((ROOT / "packaging/legion-power.spec").read_text(), r"Version:\s+" + re.escape(APP))
         self.assertIn(f'PACKAGE_VERSION="{MODULE}"', (ROOT / "driver/dkms.conf").read_text())
-        for path in ("packaging/PKGBUILD.in", "packaging/legion-power.spec", "driver/legion_power_extra.c"):
+        self.assertIn(f"pkgver={MODULE}\n", (ROOT / "packaging/PKGBUILD.dkms.in").read_text())
+        self.assertRegex((ROOT / "packaging/legion-power-extra-dkms.spec").read_text(),
+                         r"Version:\s+" + re.escape(MODULE))
+        self.assertIn(f'MODULE_VERSION("{MODULE}")', (ROOT / "driver/legion_power_extra.c").read_text())
+        for path in ("packaging/PKGBUILD.in", "packaging/legion-power.spec", "driver/legion_power_extra.c",
+                     "packaging/PKGBUILD.dkms.in", "packaging/legion-power-extra-dkms.spec"):
             self.assertIn("GPL-2.0-only", (ROOT / path).read_text())
 
     def test_screenshots_no_text_or_exif_metadata(self):

@@ -82,9 +82,13 @@ def cpu_vendor(cpuinfo: Path) -> str:
 
 def generation(product: str) -> int | None:
     # 16ARX8H, R9000P ARX8, 16AHP9, 15IAX10, 16AFR10H, etc.
+    product = product.replace("_", " ")
+    legion = re.search(r"\bLegion\b", product, re.IGNORECASE | re.ASCII)
+    if not legion or re.search(r"\bGo\b", product[legion.end():], re.IGNORECASE | re.ASCII):
+        return None
     found = re.search(r"\b(?:Gen\s*|(?:\d{2})?[AI][A-Z]{2,3})(10|[89])(?:[A-Z]{1,2})?\b",
-                      product, flags=re.IGNORECASE | re.ASCII)
-    return int(found[1]) if found and "legion" in product.lower() else None
+                      product[legion.end():], flags=re.IGNORECASE | re.ASCII)
+    return int(found[1]) if found else None
 
 
 class PowerError(Exception):
@@ -176,6 +180,7 @@ class State:
     extra: bool = False
     vendor: str = ""
     can_load_other: bool = False
+    can_load_extra: bool = False
     profile_writable: bool = True
     simulated: bool = False
     extra_version: str = ""
@@ -198,6 +203,7 @@ class State:
         # newly discovered devices and bounds after authorization and each write.
         return {"model": self.model, "bios": self.bios, "device": self.device.name if self.device else None,
                 "ac": self.ac, "simulated": self.simulated, "extra_version": self.extra_version,
+                "extra": self.extra, "can_load_extra": self.can_load_extra,
                 "profiles": list(self.choices), "profile_writable": self.profile_writable,
                 "limits": {k: [v.source, v.path.parent.parent.name, v.low, v.high, v.step,
                                v.raw_step, v.default, v.writable, v.preset,
@@ -205,7 +211,7 @@ class State:
                            for k, v in self.limits.items()}}
 
     def can_connect(self) -> bool:
-        return not self.simulated and (self.can_load or self.can_load_other or extra_available(self))
+        return not self.simulated and (self.can_load or self.can_load_other or self.can_load_extra)
 
     def values(self) -> dict[str, int]:
         return {k: v.value for k, v in self.limits.items() if v.editable}
@@ -218,8 +224,14 @@ def root_writable(path: Path) -> bool:
         return False
 
 
-def extra_supported(model: str, bios: str, release: str) -> bool:
+def legacy_extra(model: str, bios: str, release: str) -> bool:
     return model == "82WM" and bios == "LPCN62WW" and release.startswith("7.0.")
+
+
+def extra_supported(model: str, bios: str, release: str, product: str) -> bool:
+    """Eligibility only. Capability data and GET decide actual support."""
+    kernel = re.match(r"^(6\.(?:1[7-9]|[2-9][0-9])|7\.[0-9]+)(?:[.-]|$)", release)
+    return bool(kernel and ((model == "82WM" and bios == "LPCN62WW") or generation(product)))
 
 
 class Hardware:
@@ -227,6 +239,7 @@ class Hardware:
         self.root = root
         self.dmi = root / "class/dmi/id"
         self.extra = root / "kernel/legion_power_extra"
+        self.package = (Path("/") if root == Path("/sys") else root) / "usr/share/legion-power/extra-dkms"
         self.release = release or os.uname().release
         self.vendor = cpu_vendor(Path("/proc/cpuinfo") if root == Path("/sys") else root / "proc/cpuinfo")
 
@@ -255,13 +268,59 @@ class Hardware:
                                    "Multiple Lenovo controllers found. Writing is disabled."))
         return native[0] if native else None
 
+    def product(self) -> str:
+        # Regional DMI variants sometimes put the platform code in family.
+        version = optional(self.dmi / "product_version")
+        for value in (version, optional(self.dmi / "product_family"), optional(self.dmi / "product_name")):
+            if generation(value):
+                return value
+        return version
+
+    def legacy_board(self) -> bool:
+        return legacy_extra(optional(self.dmi / "product_name"), optional(self.dmi / "bios_version"), self.release)
+
+    def supports_extra(self) -> bool:
+        return extra_supported(optional(self.dmi / "product_name"), optional(self.dmi / "bios_version"),
+                               self.release, self.product())
+
+    def extra_abi(self) -> int | None:
+        if not self.extra.is_dir() or self.extra.is_symlink():
+            return None
+        marker = self.extra / "abi_version"
+        if marker.is_symlink():
+            return None
+        if marker.exists():
+            return 1 if optional(marker) == "1" and self.supports_extra() else None
+        # The old 0.1–0.4 modules had no ABI file. Never extend their scope.
+        version = optional(self.root / "module/legion_power_extra/version")
+        if self.legacy_board() and (not version or re.fullmatch(r"0\.[1-4]\.\d+", version)):
+            return 0
+        return None
+
     def extra_enabled(self) -> bool:
-        return self.extra.is_dir() and extra_supported(optional(self.dmi / "product_name"),
-                                                       optional(self.dmi / "bios_version"), self.release)
+        return self.extra_abi() is not None
+
+    def wmi_device(self, guid: str) -> Path | None:
+        # With CONFIG_ACPI_WMI_LEGACY_DEVICE_NAMES=n even the first device
+        # is named GUID-<bus id>. The number is not a per-GUID instance.
+        bus = self.root / "bus/wmi/devices"
+        matches = [p for p in bus.glob(guid + "*")
+                   if re.fullmatch(re.escape(guid) + r"(?:-[0-9]+)?", p.name) and p.is_dir()]
+        return matches[0] if len(matches) == 1 else None
+
+    def can_load_extension(self, devices: tuple[Path | None, ...]) -> bool:
+        if (self.extra.exists() or (self.root / "module/legion_power_extra").exists()
+                or not self.package.is_file() or self.package.is_symlink()
+                or not all(devices)):
+            return False
+        marker = optional(self.package)
+        if "Version: 0.5.0" in marker.splitlines():
+            return self.supports_extra()
+        return self.legacy_board() and bool(re.search(r"^Version: 0\.[1-4]\.\d+$", marker, re.M))
 
     def presets(self, choices, limits) -> dict[str, dict[str, int]]:
         """Only explicit per-profile values, never an inactive mode's current_value."""
-        extra = self.extra_enabled()
+        abi = self.extra_abi()
         result = {}
         for mode, filename in STANDARD.items():
             if mode not in choices:
@@ -270,7 +329,7 @@ class Hardware:
             for key, limit in limits.items():
                 if not limit.editable:
                     continue
-                directory = (self.extra / ATTRS[key] if extra and key in EXTRA_PROFILES
+                directory = (self.extra / ATTRS[key] if abi == 1 or (abi == 0 and key in EXTRA_PROFILES)
                              else limit.path)
                 path = directory / filename
                 if directory.is_symlink() or path.is_symlink() or not path.is_file():
@@ -284,34 +343,36 @@ class Hardware:
 
     def fan_mode(self) -> bool | None:
         path = self.extra / "fan_full_speed"
-        if self.extra.is_symlink() or not self.extra_enabled() or not root_writable(path):
+        if not self.legacy_board() or not self.extra_enabled() or not root_writable(path):
             return None
         return {"0": False, "1": True}.get(optional(path))
 
     def limits(self, mode: str) -> dict[str, Limit]:
         native = self.native_attributes()
-        extra = self.extra_enabled()
+        abi = self.extra_abi()
         lpcn62 = (optional(self.dmi / "product_name") == "82WM"
                   and optional(self.dmi / "bios_version") == "LPCN62WW")
         result = {}
         for key, name in ATTRS.items():
-            if mode in STANDARD and lpcn62:
-                # LPCN62WW's mode-independent WMB5 getters expose the Custom
-                # slots even after Fn+Q. Only trust the per-mode WQA8 rows.
-                if not extra or key not in EXTRA_PROFILES:
+            if mode in STANDARD:
+                # Modeless GET can expose Custom even after Fn+Q. Only a
+                # mode-specific capability is proof of a factory preset.
+                directory = self.extra / name
+                preset = directory / STANDARD[mode]
+                if (abi == 1 or (abi == 0 and key in EXTRA_PROFILES)) and not directory.is_symlink():
+                    if not preset.is_symlink() and preset.is_file():
+                        value = integer(preset)
+                        if value is not None and (0 < value <= 125 if key in THERMAL else 0 <= value <= 500):
+                            result[key] = Limit(directory, value, None, None, None, None, False, preset=True)
+                            continue
+                if lpcn62 or not native or not (native / name).is_dir():
                     continue
-                path = self.extra / name
-                value_file = path / STANDARD[mode]
-                if path.is_symlink() or value_file.is_symlink() or not value_file.is_file():
-                    continue
-                value = integer(value_file)
-                if value is not None and (0 < value <= 125 if key in THERMAL else 0 <= value <= 255):
-                    result[key] = Limit(path, value, None, None, None, None, False, preset=True)
-                continue
-            # A present native control always wins, including a read-only one.
+            # Start with the kernel interface. A read-only native control
+            # cannot become writable by connecting a companion driver.
             if native and (native / name).is_dir():
                 path = native / name
-            elif extra and key in EXTRA_KEYS and (self.extra / name).is_dir():
+            elif ((abi == 1 or (abi == 0 and key in EXTRA_KEYS))
+                  and (self.extra / name).is_dir() and mode == "custom"):
                 path = self.extra / name
             else:
                 continue
@@ -330,9 +391,43 @@ class Hardware:
             # scalar of 1. Never transplant its 5 W grid to another machine.
             if lpcn62 and key in ("ctgp", "boost", "gpu_to_cpu") and step == 1:
                 step = 5 if low is not None and low % 5 == 0 else None
-            result[key] = Limit(path, integer(current), low, high, step,
-                                integer(path / "default_value"),
-                                root_writable(current) and optional(path / "type") == "integer", raw_step)
+            value = integer(current)
+            writable = root_writable(current) and optional(path / "type") == "integer"
+            if abi == 1 and value is None:
+                # Some older kernels create directories for absent parameters.
+                continue
+            extra = self.extra / name
+            legacy_cpu = (abi == 1 and mode == "custom" and path != extra and value == 0
+                          and key in ("spl", "sppt", "fppt") and self.release.startswith("6."))
+            if legacy_cpu and (low is None or high is None or step is None):
+                # Linux 6.18 publishes empty placeholders for missing stages.
+                continue
+            if (abi == 1 and mode == "custom" and not extra.is_symlink()
+                    and not (extra / "current_value").is_symlink() and (extra / "current_value").is_file()):
+                # A native file may be 0644 even when CAP01 has no SET flag.
+                # A generic step of 1 can also hide a discrete firmware table.
+                # Keep the native path and only narrow its allowed writes.
+                if path != extra:
+                    check = integer(extra / "current_value")
+                    lo, hi = integer(extra / "min_value"), integer(extra / "max_value")
+                    inc = integer(extra / "scalar_increment")
+                    # The 6.x driver may issue an unsupported mode-specific GET
+                    # and return zero below a nonzero CPU minimum. Allow the
+                    # companion path only with identical, validated metadata.
+                    if (legacy_cpu and writable and low > 0 and (low, high, step) == (lo, hi, inc)
+                            and check is not None and low <= check <= high
+                            and root_writable(extra / "current_value") and optional(extra / "type") == "integer"):
+                        path, value = extra, check
+                    if (check == value and None not in (low, high, step, lo, hi, inc)
+                            and low <= lo < hi <= high and inc >= step > 0
+                            and not (lo - low) % step and not inc % step):
+                        low, high, step = lo, hi, inc
+                    else:
+                        writable = False
+                ready = extra / "write_ready"
+                writable = writable and not ready.is_symlink() and optional(ready) == "1"
+            result[key] = Limit(path, value, low, high, step,
+                                integer(path / "default_value"), writable, raw_step)
         return result
 
     def state(self) -> State:
@@ -349,18 +444,19 @@ class Hardware:
         if dev and mode != optional(dev / "profile"):
             raise PowerError(_text("Профиль изменился во время чтения. Обновите показания.",
                                    "The profile changed while reading. Refresh the values."))
-        wmi = self.root / "bus/wmi/devices"
-        load_other = (self.native_attributes() is None and (wmi / OTHER).is_dir()
-                      and (wmi / CAPABILITIES).is_dir() and not (wmi / OTHER / "driver").exists()
+        gamezone, other, caps = (self.wmi_device(g) for g in (GAMEZONE, OTHER, CAPABILITIES))
+        load_other = (self.native_attributes() is None and other is not None
+                      and caps is not None and not (other / "driver").exists()
                       and not (self.root / "module/lenovo_wmi_other").is_dir())
         extra = self.extra_enabled()
         version = optional(self.root / "module/legion_power_extra/version") if extra else ""
-        return State(optional(self.dmi / "product_name"), optional(self.dmi / "product_version"),
+        return State(optional(self.dmi / "product_name"), self.product(),
                      optional(self.dmi / "bios_version"), ac, mode,
                      tuple(m for m in MODES if m in choices), dev, limits,
-                     can_load=not dev and (wmi / GAMEZONE).is_dir() and not (wmi / GAMEZONE / "driver").exists(),
+                     can_load=not dev and gamezone is not None and not (gamezone / "driver").exists(),
                      extra=extra, extra_version=version if re.fullmatch(r"\d+\.\d+\.\d+", version) else "",
                      vendor=self.vendor, can_load_other=load_other,
+                     can_load_extra=not extra and self.can_load_extension((gamezone, other, caps)),
                      profile_writable=bool(dev and root_writable(dev / "profile")),
                      presets=presets, fan_full_speed=fan)
 
@@ -611,12 +707,19 @@ def execute(hw: Hardware, request: dict) -> None:
                 raise PowerError(_text("Модуль загружен, но устройство GameZone не появилось.",
                                        "The module loaded, but no GameZone device appeared."))
         if state.can_load_other and hw.state().can_load_other:
-            load_module("lenovo_wmi_other")
-        if extra_available(state):
+            try:
+                load_module("lenovo_wmi_other")
+            except (OSError, subprocess.SubprocessError):
+                if not state.can_load_extra:
+                    raise
+        if state.can_load_extra and hw.state().can_load_extra:
             load_module("legion_power_extra")
+            if not hw.extra_enabled():
+                raise PowerError(_text("Интерфейс расширения не обнаружен. Проверьте версию модуля.",
+                                       "Extension interface not detected. Check the module version."))
         if state.can_load_other:
             for _ in range(30):
-                if hw.native_attributes():
+                if hw.native_attributes() or hw.extra_enabled():
                     break
                 time.sleep(0.1)
             else:
@@ -624,11 +727,6 @@ def execute(hw: Hardware, request: dict) -> None:
                                        "The Other Mode driver loaded, but the settings interface did not appear."))
     else:
         raise PowerError(_text("Неизвестная или недоступная операция.", "Unknown or unavailable operation."))
-
-
-def extra_available(state: State) -> bool:
-    return (not state.simulated and not state.extra and extra_supported(state.model, state.bios, os.uname().release)
-            and Path("/usr/share/legion-power/extra-dkms").is_file())
 
 
 def load_module(name: str) -> None:

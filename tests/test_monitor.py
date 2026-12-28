@@ -176,6 +176,15 @@ class MonitorTest(TestCase):
         put(board / "fan1_label", "GPU fan")
         self.assertEqual(self.meter.read().gpu.fan_rpm, 3100)
 
+    def test_partial_native_tachometers_do_not_hide_companion_channels(self):
+        self.chip(1, "legion_power", fan1_input=2100, fan2_input=2650, fan3_input=3100, fan4_input=0)
+        self.chip(3, "lenovo_wmi_other", fan1_input=0, fan2_input=1300, fan2_fault=1)
+        got = self.meter.read()
+        self.assertEqual([s.name for s in got.sensors], ["Вентилятор " + str(i) for i in range(1, 5)])
+        self.assertEqual([s.value for s in got.sensors], [0, 2650, 3100, 0])
+        self.assertIsNone(got.cpu.fan_rpm)
+        self.assertIsNone(got.gpu.fan_rpm)
+
     def test_ram_disk_and_wifi_sensors(self):
         self.chip(1, "nvme",temp1_input=35100,temp1_label="Composite",temp3_input=51900)
         self.chip(2, "spd5118",temp1_input=57000,temp1_max_alarm=1,temp1_max=55000)

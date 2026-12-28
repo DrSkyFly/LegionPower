@@ -5,8 +5,8 @@ case "$1" in
         if [ -d /sys/module/legion_power_extra ]; then
             /usr/sbin/rmmod legion_power_extra
         fi
-        if [ -d /var/lib/dkms/legion-power-extra/0.4.0 ]; then
-            /usr/sbin/dkms remove -m legion-power-extra -v 0.4.0 --all
+        if [ -d /var/lib/dkms/legion-power-extra/0.5.0 ]; then
+            /usr/sbin/dkms remove -m legion-power-extra -v 0.5.0 --all
         fi
     ;;
 esac

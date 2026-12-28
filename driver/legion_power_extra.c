@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Custom power and temperature limits for 82WM/LPCN62WW on Ubuntu 7.0.
- * Read-only BIOS defaults for the three standard profiles.
- * Reads Lenovo capability data, then uses only the documented WMI interface.
- * The two fan tachometers are read-only hwmon channels, independent of mode.
- * The separate firmware full-speed switch is available only in AC Custom.
- * No writes to tachometers, fan tables or EC ports.
+ * Lenovo Legion WMI power controls. Port of the capability-ID logic in
+ * Linux v7.2 drivers/platform/x86/lenovo/{wmi-other.c,wmi-capdata.h}.
+ * This companion uses exported WMI calls and its own sysfs directory.
+ * It never binds the WMI devices owned by GameZone and Other Mode.
+ * Only enumerated power, duration and temperature features are eligible.
+ * No EC ports, raw commands, fan targets, GPU modes or clock controls.
  */
 #include <linux/acpi.h>
+#include <linux/ctype.h>
+#include <linux/version.h>
 #include <linux/bitmap.h>
 #include <linux/capability.h>
 #include <linux/device.h>
@@ -34,12 +36,19 @@
 #define CUSTOM 0xff
 #define CAP_RW 0x07
 #define DISCRETE BIT(10)
-#define MAX_VALUE 255
+#define MAX_VALUE 500
 #define CPU_TEMP 0x0104ff00
 #define GPU_TEMP 0x0203ff00
 #define FAN_FULL_SPEED 0x04020000
-#define FAN_CAP_INDEX 0x0c
 #define PRESET_COUNT 3
+#define MODE_MASK 0x0000ff00
+#define MODELESS(id) ((id) & ~MODE_MASK)
+#define READABLE (BIT(0) | BIT(1))
+#define MODELESS_SLOT 3
+#define CUSTOM_SLOT 4
+#define SLOT_COUNT 5
+#define ABSENT (-1)
+#define DUPLICATE (-2)
 
 struct power_cap {
 	u32 id, flags, def, step, low, high;
@@ -47,35 +56,107 @@ struct power_cap {
 
 struct power_feature {
 	const char *name;
-	u32 id;
-	u8 index;
+	u32 id; /* canonical Custom ID, including the low byte (cross-load type) */
+	int slot[SLOT_COUNT];
 	struct power_cap cap;
 	struct kobject *obj;
-	bool preset_only;
 	bool custom;
+	u32 value_id; /* confirmed GET/SET mode, independent of the capability ID */
 	u32 presets[PRESET_COUNT];
 };
 
-/*
- * WQA8 indexes are specific to this firmware. Each returned ID and both
- * access flags must match. Dynamic Boost may legitimately read back as 0.
+/* Linux v7.2 tunable_attr_01: device / feature / mode / type.
+ * Never derive writable commands from unknown firmware records.
  */
 static struct power_feature features[] = {
-	{ "ppt_cpu_cl",       0x0106ff00, 0x1c },
-	{ "gpu_nv_ppab",      0x0201ff00, 0x26 },
-	{ "gpu_nv_ctgp",      0x0202ff00, 0x2b },
-	{ "gpu_nv_ac_offset", 0x0204ff00, 0x35 },
-	{ "gpu_nv_cpu_boost", 0x020bff00, 0x44 },
-	{ "cpu_temp",         CPU_TEMP,   0x12 },
-	{ "gpu_temp",         GPU_TEMP,   0x30 },
-	/* Native kernel 7.0 already implements Custom for these three. */
-	{ "ppt_pl1_spl",      0x0102ff00, 0x08, .preset_only = true },
-	{ "ppt_pl2_sppt",     0x0101ff00, 0x03, .preset_only = true },
-	{ "ppt_pl3_fppt",     0x0103ff00, 0x0d, .preset_only = true },
+	{ "ppt_cpu_cl",       0x0106ff00 },
+	{ "gpu_nv_ppab",      0x0201ff00 },
+	{ "gpu_nv_ctgp",      0x0202ff00 },
+	{ "gpu_nv_ac_offset", 0x0204ff00 },
+	{ "gpu_nv_cpu_boost", 0x020bff00 },
+	{ "cpu_temp",         CPU_TEMP },
+	{ "gpu_temp",         GPU_TEMP },
+	{ "ppt_pl1_spl",      0x0102ff00 },
+	{ "ppt_pl2_sppt",     0x0101ff00 },
+	{ "ppt_pl3_fppt",     0x0103ff00 },
+	{ "ppt_pl4_ipl",      0x0109ff00 },
+	{ "ppt_pl1_apu_spl",  0x0105ff00 },
+	{ "ppt_pl1_tau",      0x0107ff00 },
+	{ "ppt_pl1_spl_cl",   0x0102ff01 },
+	{ "ppt_pl2_sppt_cl",  0x0101ff01 },
+	{ "ppt_pl3_fppt_cl",  0x0103ff01 },
+	{ "ppt_pl4_ipl_cl",   0x0109ff01 },
+	{ "gpu_nv_bpl",       0x020aff00 },
 };
 
+static bool lpcn62;
 static DEFINE_MUTEX(power_lock);
 static struct kobject *power_root;
+
+/* Match a complete DMI token such as 16IRX8H, AHP9, 16AFR10H or Gen 10.
+ * A model name gates the backport. The firmware alone describes its limits.
+ */
+static bool legion_product(const char *s)
+{
+	bool legion = false;
+
+	if (!s)
+		return false;
+	while (*s) {
+		const char *p;
+		int letters = 0;
+
+		while (*s && !isalnum(*s))
+			s++;
+		if (!*s)
+			break;
+		p = s;
+		while (isalnum(*s))
+			s++;
+		if (s - p == 6 && !strncasecmp(p, "Legion", 6)) {
+			legion = true;
+			continue;
+		}
+		if (!legion)
+			continue;
+		if (s - p == 2 && !strncasecmp(p, "Go", 2))
+			return false;
+		if (!strncasecmp(p, "Gen", 3)) {
+			p += 3;
+			while (isspace(*p))
+				p++;
+			if (p > s) {
+				s = p;
+				while (isalnum(*s))
+					s++;
+			}
+		} else {
+			if (s - p >= 2 && isdigit(p[0]) && isdigit(p[1]))
+				p += 2;
+			if (toupper(*p) != 'A' && toupper(*p) != 'I')
+				continue;
+			while (p < s && isalpha(*p)) {
+				p++;
+				letters++;
+			}
+			if (letters < 3 || letters > 4)
+				continue;
+		}
+		if (*p == '8' || *p == '9')
+			p++;
+		else if (*p == '1' && p[1] == '0')
+			p += 2;
+		else
+			continue;
+		if (s - p <= 2) {
+			while (p < s && isalpha(*p))
+				p++;
+			if (p == s)
+				return true;
+		}
+	}
+	return false;
+}
 
 static int query_words(const char *guid, u8 index, u32 *words, size_t count)
 {
@@ -122,10 +203,21 @@ static int method(const char *guid, u32 id, __le32 *args, size_t bytes, u32 *val
 	return err;
 }
 
-/* LPCN62WW WQA7 entries 13/14. Keep even the IDs out of the writable
- * features[] table. WMB5 GET already converts the EC count to RPM.
+/* v7.2 uses a pair of words, even for GET. Keep the known one-word
+ * request for the already validated 82WM firmware.
  */
-static const u32 tach_ids[] = { 0x04030001, 0x04030002 };
+static int read_feature(u32 id, u32 *value)
+{
+	__le32 args[2] = { cpu_to_le32(id), 0 };
+
+	return method(OTHER, GET_FEATURE, args, lpcn62 ? sizeof(args[0]) : sizeof(args), value);
+}
+
+/* Read-only tachometers. No assumption about which fan cools which chip
+ * on another model. The Lenovo WMI getter already returns actual RPM.
+ */
+static const u32 tach_ids[] = { 0x04030001, 0x04030002, 0x04030003, 0x04030004 };
+static int full_speed_slot = ABSENT;
 static bool tach_present[ARRAY_SIZE(tach_ids)];
 static struct device *tach_parent;
 static struct device *tach_hwmon;
@@ -136,7 +228,9 @@ static umode_t tach_visible(const void *data, enum hwmon_sensor_types type,
 	if (type != hwmon_fan || channel < 0 || channel >= ARRAY_SIZE(tach_ids) ||
 	    !tach_present[channel])
 		return 0;
-	return attr == hwmon_fan_input || attr == hwmon_fan_label ? 0444 : 0;
+	if (attr == hwmon_fan_label)
+		return lpcn62 && channel < 2 ? 0444 : 0;
+	return attr == hwmon_fan_input ? 0444 : 0;
 }
 
 static int tach_label(struct device *dev, enum hwmon_sensor_types type,
@@ -151,20 +245,18 @@ static int tach_label(struct device *dev, enum hwmon_sensor_types type,
 static int tach_read(struct device *dev, enum hwmon_sensor_types type,
 		     u32 attr, int channel, long *val)
 {
-	__le32 id;
 	u32 rpm;
 	int err;
 
 	if (attr != hwmon_fan_input || !tach_visible(NULL, type, attr, channel))
 		return -EOPNOTSUPP;
-	id = cpu_to_le32(tach_ids[channel]);
 	mutex_lock(&power_lock);
-	err = method(OTHER, GET_FEATURE, &id, sizeof(id), &rpm);
+	err = read_feature(tach_ids[channel], &rpm);
 	mutex_unlock(&power_lock);
 	if (err)
 		return err;
 	/* A stopped fan is valid. Discard invalid or sentinel responses. */
-	if (rpm > 12000 || rpm % 100)
+	if (rpm > 30000 || (lpcn62 && (rpm > 12000 || rpm % 100)))
 		return -ENODATA;
 	*val = rpm;
 	return 0;
@@ -178,7 +270,8 @@ static const struct hwmon_ops tach_ops = {
 
 static const struct hwmon_channel_info * const tach_channels[] = {
 	HWMON_CHANNEL_INFO(fan, HWMON_F_INPUT | HWMON_F_LABEL,
-			   HWMON_F_INPUT | HWMON_F_LABEL),
+			   HWMON_F_INPUT | HWMON_F_LABEL,
+			   HWMON_F_INPUT, HWMON_F_INPUT),
 	NULL,
 };
 
@@ -202,18 +295,34 @@ static void unregister_tachometers(void)
 static void register_tachometers(void)
 {
 	int n = wmi_instance_count(CAPS00);
+	bool seen[ARRAY_SIZE(tach_ids)] = { false };
 	bool any = false;
 	size_t i;
+	int index;
 
-	for (i = 0; i < ARRAY_SIZE(tach_ids); i++) {
+	memset(tach_present, 0, sizeof(tach_present));
+	full_speed_slot = ABSENT;
+	if (n <= 0 || n > U8_MAX)
+		return;
+	for (index = 0; index < n; index++) {
 		u32 row[3];
-		int index = 0x0d + i;
 
-		tach_present[i] = index < n &&
-			!query_words(CAPS00, index, row, ARRAY_SIZE(row)) &&
-			row[0] == tach_ids[i] && (row[1] & 3) == 3 && row[2] == 1;
-		any |= tach_present[i];
+		if (query_words(CAPS00, index, row, ARRAY_SIZE(row)))
+			continue;
+		if (row[0] == FAN_FULL_SPEED) {
+			full_speed_slot = full_speed_slot == ABSENT ? index : DUPLICATE;
+			continue;
+		}
+		for (i = 0; i < ARRAY_SIZE(tach_ids); i++) {
+			if (row[0] != tach_ids[i])
+				continue;
+			tach_present[i] = !seen[i] && (row[1] & READABLE) == READABLE &&
+					  (!lpcn62 || (i < 2 && row[2] == 1));
+			seen[i] = true;
+		}
 	}
+	for (i = 0; i < ARRAY_SIZE(tach_ids); i++)
+		any |= tach_present[i];
 	if (!any)
 		return;
 	tach_parent = root_device_register("legion_power_extra");
@@ -272,21 +381,57 @@ static bool accepts(const struct power_cap *cap, u32 value)
 
 static bool sane_bounds(u32 id, u32 low, u32 high)
 {
-	if (low > high || high > MAX_VALUE)
+	if (low > high || high > (lpcn62 ? 255 : MAX_VALUE))
 		return false;
-	/* Hard ceilings come from this exact BIOS's WQA8 tables. */
 	if (id == CPU_TEMP)
-		return low >= 85 && high <= 100;
+		return lpcn62 ? low >= 85 && high <= 100 : low > 0 && high <= 125;
 	if (id == GPU_TEMP)
-		return low >= 75 && high <= 87;
+		return lpcn62 ? low >= 75 && high <= 87 : low > 0 && high <= 125;
 	return true;
 }
 
-/*
- * The three preceding WQA8 slots on this board are quiet, balanced and
- * performance, in that order. WMB5's GET on this firmware has no mode byte
- * and can return the stored Custom settings in ALL profiles. Do not use it
- * for the standard profile view. Step zero is legal on a read-only preset.
+/* Index CAP01 once, by all four bytes. A duplicate makes only that slot
+ * unusable. A profile row is never evidence that Custom can write the ID.
+ */
+static void index_caps(int count)
+{
+	size_t i;
+	int index, slot;
+
+	for (i = 0; i < ARRAY_SIZE(features); i++) {
+		struct power_feature *f = &features[i];
+
+		for (slot = 0; slot < SLOT_COUNT; slot++)
+			f->slot[slot] = ABSENT;
+		f->value_id = 0;
+	}
+	for (index = 0; index < count; index++) {
+		u32 row[6], mode;
+
+		if (query_words(CAPS, index, row, ARRAY_SIZE(row)))
+			continue;
+		mode = (row[0] & MODE_MASK) >> 8;
+		if (mode == CUSTOM)
+			slot = CUSTOM_SLOT;
+		else if (!mode)
+			slot = MODELESS_SLOT;
+		else if (mode <= PRESET_COUNT)
+			slot = mode - 1;
+		else
+			continue;
+		for (i = 0; i < ARRAY_SIZE(features); i++) {
+			struct power_feature *f = &features[i];
+
+			if (MODELESS(row[0]) != MODELESS(f->id))
+				continue;
+			f->slot[slot] = f->slot[slot] == ABSENT ? index : DUPLICATE;
+			break;
+		}
+	}
+}
+
+/* Read defaults from the actual mode rows, regardless of enumeration
+ * order. A value obtained with a modeless GET may still be Custom.
  */
 static bool collect_presets(struct power_feature *f)
 {
@@ -294,11 +439,11 @@ static bool collect_presets(struct power_feature *f)
 	bool any = false;
 
 	for (i = 0; i < PRESET_COUNT; ++i) {
-		u32 row[6], id = (f->id & 0xffff00ff) | ((i + 1) << 8);
+		u32 row[6], id = MODELESS(f->id) | ((i + 1) << 8);
 
 		f->presets[i] = U32_MAX;
-		if (f->index < PRESET_COUNT ||
-		    query_words(CAPS, f->index - PRESET_COUNT + i, row, ARRAY_SIZE(row)))
+		if (f->slot[i] < 0 ||
+		    query_words(CAPS, f->slot[i], row, ARRAY_SIZE(row)))
 			continue;
 		if (row[0] != id || !(row[1] & BIT(0)) ||
 		    !sane_bounds(f->id, row[4], row[5]) ||
@@ -312,14 +457,23 @@ static bool collect_presets(struct power_feature *f)
 
 static int read_cap(const struct power_feature *f, struct power_cap *cap)
 {
-	u32 row[6];
-	int err;
+	u32 row[6], expected = f->id;
+	int err, idx = f->slot[CUSTOM_SLOT];
 
-	err = query_words(CAPS, f->index, row, ARRAY_SIZE(row));
+	/* Like 7.2, prefer Custom to an unqualified capability. Do not
+	 * bypass a present but invalid, ambiguous or read-only Custom row.
+	 */
+	if (idx == ABSENT) {
+		idx = f->slot[MODELESS_SLOT];
+		expected = MODELESS(f->id);
+	}
+	if (idx < 0)
+		return -ENODATA;
+	err = query_words(CAPS, idx, row, ARRAY_SIZE(row));
 	if (err)
 		return err;
 	*cap = (struct power_cap){row[0], row[1], row[2], row[3], row[4], row[5]};
-	if (f->preset_only || cap->id != f->id || (cap->flags & CAP_RW) != CAP_RW ||
+	if (cap->id != expected || (cap->flags & READABLE) != READABLE ||
 	    cap->low >= cap->high || !sane_bounds(f->id, cap->low, cap->high))
 		return -EINVAL;
 	if (cap->flags & DISCRETE) {
@@ -332,15 +486,52 @@ static int read_cap(const struct power_feature *f, struct power_cap *cap)
 	return 0;
 }
 
-/* WQA8 includes the profile byte. WMB5 on LPCN62WW requires that byte cleared. */
-static int get_limit(const struct power_feature *f, u32 *result)
+/* Port of lwmi_attr_01_is_supported(): CAP01 and current_value can use
+ * different mode bytes. Probe GET only, never SET. A zero is both a valid
+ * boost and the sentinel returned by some unsupported GETs. Without a
+ * previously confirmed address only display it, never guess a write ID.
+ * LPCN62WW is known to use only mode 0, including for zero-valued limits.
+ * Called under power_lock.
+ */
+static int get_limit(struct power_feature *f, u32 *result)
 {
-	__le32 id = cpu_to_le32(f->id & 0xffff00ff);
-	int err = method(OTHER, GET_FEATURE, &id, sizeof(id), result);
+	const u32 ids[] = { f->id, MODELESS(f->id) };
+	u32 value;
+	bool zero = false;
+	size_t i;
+	int err;
 
-	if (err)
-		return err;
-	return sane_bounds(f->id, *result, *result) ? 0 : -ERANGE;
+	if (lpcn62)
+		f->value_id = MODELESS(f->id);
+	if (f->value_id) {
+		err = read_feature(f->value_id, result);
+		if (err)
+			return err;
+		return accepts(&f->cap, *result) ? 0 : -ERANGE;
+	}
+
+	err = method(GAMEZONE, SMART_FAN_GET, NULL, 0, &value);
+	if (err || value != CUSTOM)
+		return err ?: -EBUSY;
+	for (i = 0; i < ARRAY_SIZE(ids); i++) {
+		err = read_feature(ids[i], &value);
+		if (err)
+			continue;
+		if (!value) {
+			zero = true;
+			continue;
+		}
+		if (!accepts(&f->cap, value))
+			continue;
+		f->value_id = ids[i];
+		*result = value;
+		return 0;
+	}
+	if (zero && accepts(&f->cap, 0)) {
+		*result = 0;
+		return 0;
+	}
+	return -ENODATA;
 }
 
 static int check_custom(void)
@@ -350,24 +541,30 @@ static int check_custom(void)
 
 	if (power_supply_is_system_supplied() <= 0)
 		return -ENOLINK;
-	/* A request for Custom and the active thermal mode can differ on DC. */
+	/* Linux v7.2 GameZone uses the SmartFan getter on all supported models. */
 	err = method(GAMEZONE, SMART_FAN_GET, NULL, 0, &mode);
 	if (err || mode != CUSTOM)
 		return err ?: -EBUSY;
+	/* Only the verified board has a known second active-mode getter. */
+	if (!lpcn62)
+		return 0;
 	err = method(GAMEZONE, THERMAL_GET, NULL, 0, &mode);
 	if (err || mode != CUSTOM)
 		return err ?: -EBUSY;
 	return 0;
 }
 
-/* WQA7 slot 12 is a boolean, unlike the two RPM channels that follow it.
- * Only the firmware can choose RPM or the automatic curve. */
+/* Full-speed policy is not a generic WMI power limit. Keep the verified
+ * board, BIOS and kernel guard. Never set fan target RPM on other devices.
+ */
 static bool has_full_speed(void)
 {
 	u32 row[3];
 
-	return wmi_instance_count(CAPS00) > FAN_CAP_INDEX &&
-		!query_words(CAPS00, FAN_CAP_INDEX, row, ARRAY_SIZE(row)) &&
+	return lpcn62 && LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0) &&
+		LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0) && full_speed_slot >= 0 &&
+		wmi_instance_count(CAPS00) > full_speed_slot &&
+		!query_words(CAPS00, full_speed_slot, row, ARRAY_SIZE(row)) &&
 		row[0] == FAN_FULL_SPEED && row[1] == CAP_RW && row[2] == 0;
 }
 
@@ -436,7 +633,7 @@ static struct power_feature *lookup(const struct kobject *obj)
 	size_t i;
 
 	for (i = 0; i < ARRAY_SIZE(features); ++i)
-		if (features[i].obj == obj)
+		if (obj && features[i].obj == obj)
 			return &features[i];
 	return NULL;
 }
@@ -480,7 +677,11 @@ static ssize_t limit_show(struct kobject *obj, struct kobj_attribute *attr, char
 		value = f->cap.def;
 	else if (!strcmp(name, "scalar_increment"))
 		value = f->cap.step;
-	else {
+	else if (!strcmp(name, "write_ready")) {
+		mutex_lock(&power_lock);
+		value = f->value_id && (f->cap.flags & CAP_RW) == CAP_RW;
+		mutex_unlock(&power_lock);
+	} else {
 		mutex_lock(&power_lock);
 		err = get_limit(f, &value);
 		mutex_unlock(&power_lock);
@@ -499,14 +700,18 @@ static ssize_t limit_store(struct kobject *obj, struct kobj_attribute *attr,
 	u32 value, old;
 	int err;
 
-	if (!f || !f->custom || f->preset_only || !capable(CAP_SYS_ADMIN))
+	if (!f || !f->custom || (f->cap.flags & CAP_RW) != CAP_RW || !capable(CAP_SYS_ADMIN))
 		return -EPERM;
-	if (kstrtou32(buf, 10, &value) || !accepts(&f->cap, value))
+	if (memchr(buf, 0, count) || kstrtou32(buf, 10, &value) || !accepts(&f->cap, value))
 		return -ERANGE;
 	mutex_lock(&power_lock);
 	err = read_cap(f, &cap);
 	if (err)
 		goto out;
+	if ((cap.flags & CAP_RW) != CAP_RW) {
+		err = -EINVAL;
+		goto out;
+	}
 	if (memcmp(&cap, &f->cap, sizeof(cap))) {
 		err = -ESTALE;
 		goto out;
@@ -514,6 +719,10 @@ static ssize_t limit_store(struct kobject *obj, struct kobj_attribute *attr,
 	err = get_limit(f, &old);
 	if (err)
 		goto out;
+	if (!f->value_id) {
+		err = -EOPNOTSUPP;
+		goto out;
+	}
 	if (!accepts(&cap, old)) {
 		err = -ERANGE;
 		goto out;
@@ -521,7 +730,7 @@ static ssize_t limit_store(struct kobject *obj, struct kobj_attribute *attr,
 	err = check_custom();
 	if (err || old == value)
 		goto out;
-	args[0] = cpu_to_le32(f->id & 0xffff00ff);
+	args[0] = cpu_to_le32(f->value_id);
 	args[1] = cpu_to_le32(value);
 	err = method(OTHER, SET_FEATURE, args, sizeof(args), NULL);
 	/* Userspace waits for firmware settling, verifies and handles rollback. */
@@ -530,27 +739,64 @@ out:
 	return err ? err : (ssize_t)count;
 }
 
+enum {
+	CURRENT_VALUE,
+	DEFAULT_VALUE,
+	MIN_VALUE,
+	HIGH_VALUE,
+	INCREMENT,
+	VALUE_TYPE,
+	FIRST_PRESET,
+	WRITE_READY = FIRST_PRESET + PRESET_COUNT,
+};
+
 static struct kobj_attribute files[] = {
-	__ATTR(current_value, 0644, limit_show, limit_store),
-	__ATTR(default_value, 0444, limit_show, NULL),
-	__ATTR(min_value, 0444, limit_show, NULL),
-	__ATTR(max_value, 0444, limit_show, NULL),
-	__ATTR(scalar_increment, 0444, limit_show, NULL),
-	__ATTR(type, 0444, limit_show, NULL),
-	__ATTR(profile_low_power, 0444, preset_show, NULL),
+	[CURRENT_VALUE] = __ATTR(current_value, 0644, limit_show, limit_store),
+	[DEFAULT_VALUE] = __ATTR(default_value, 0444, limit_show, NULL),
+	[MIN_VALUE] = __ATTR(min_value, 0444, limit_show, NULL),
+	[HIGH_VALUE] = __ATTR(max_value, 0444, limit_show, NULL),
+	[INCREMENT] = __ATTR(scalar_increment, 0444, limit_show, NULL),
+	[VALUE_TYPE] = __ATTR(type, 0444, limit_show, NULL),
+	[FIRST_PRESET] = __ATTR(profile_low_power, 0444, preset_show, NULL),
 	__ATTR(profile_balanced, 0444, preset_show, NULL),
 	__ATTR(profile_performance, 0444, preset_show, NULL),
+	[WRITE_READY] = __ATTR(write_ready, 0444, limit_show, NULL),
 };
 static struct attribute *attrs[ARRAY_SIZE(files) + 1];
-static const struct attribute_group group = { .attrs = attrs };
-static const struct attribute_group profiles = {
-	.attrs = &attrs[ARRAY_SIZE(files) - PRESET_COUNT],
+static umode_t power_visible(struct kobject *obj, struct attribute *attr, int index)
+{
+	struct power_feature *f = lookup(obj);
+
+	if (!f)
+		return 0;
+	if (index >= FIRST_PRESET && index < FIRST_PRESET + PRESET_COUNT)
+		return f->presets[index - FIRST_PRESET] == U32_MAX ? 0 : 0444;
+	if (!f->custom)
+		return 0;
+	return index == CURRENT_VALUE && (f->cap.flags & CAP_RW) == CAP_RW ? 0644 : 0444;
+}
+
+static const struct attribute_group group = {
+	.attrs = attrs,
+	.is_visible = power_visible,
 };
+
+static ssize_t abi_show(struct kobject *obj, struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "1\n");
+}
+
+static struct kobj_attribute abi = __ATTR(abi_version, 0444, abi_show, NULL);
+static bool abi_present;
 
 static void remove_power_files(void)
 {
 	size_t i;
 
+	if (abi_present) {
+		sysfs_remove_file(power_root, &abi.attr);
+		abi_present = false;
+	}
 	unregister_tachometers();
 	if (fan_switch_present) {
 		sysfs_remove_file(power_root, &fan_switch.attr);
@@ -559,7 +805,7 @@ static void remove_power_files(void)
 	for (i = 0; i < ARRAY_SIZE(features); ++i) {
 		if (!features[i].obj)
 			continue;
-		sysfs_remove_group(features[i].obj, features[i].custom ? &group : &profiles);
+		sysfs_remove_group(features[i].obj, &group);
 		kobject_put(features[i].obj);
 		features[i].obj = NULL;
 	}
@@ -572,13 +818,18 @@ static int __init extra_init(void)
 	size_t i;
 
 	if (!dmi_match(DMI_SYS_VENDOR, "LENOVO") ||
-	    !dmi_match(DMI_PRODUCT_NAME, "82WM") ||
-	    !dmi_match(DMI_BIOS_VERSION, "LPCN62WW") ||
-	    !wmi_has_guid(GAMEZONE) || !wmi_has_guid(OTHER))
+	    !wmi_has_guid(GAMEZONE) || !wmi_has_guid(OTHER) || !wmi_has_guid(CAPS))
+		return -ENODEV;
+	lpcn62 = dmi_match(DMI_PRODUCT_NAME, "82WM") &&
+		  dmi_match(DMI_BIOS_VERSION, "LPCN62WW");
+	if (!lpcn62 && !legion_product(dmi_get_system_info(DMI_PRODUCT_VERSION)) &&
+	    !legion_product(dmi_get_system_info(DMI_PRODUCT_FAMILY)) &&
+	    !legion_product(dmi_get_system_info(DMI_PRODUCT_NAME)))
 		return -ENODEV;
 	n = wmi_instance_count(CAPS);
-	if (n <= 0)
+	if (n <= 0 || n > U8_MAX)
 		return -ENODEV;
+	index_caps(n);
 	power_root = kobject_create_and_add("legion_power_extra", kernel_kobj);
 	if (!power_root)
 		return -ENOMEM;
@@ -587,9 +838,7 @@ static int __init extra_init(void)
 	for (i = 0; i < ARRAY_SIZE(features); ++i) {
 		struct power_feature *f = &features[i];
 
-		if (f->index >= n)
-			continue;
-		f->custom = !f->preset_only && !read_cap(f, &f->cap);
+		f->custom = !read_cap(f, &f->cap);
 		if (!collect_presets(f) && !f->custom)
 			continue;
 		f->obj = kobject_create_and_add(f->name, power_root);
@@ -597,7 +846,7 @@ static int __init extra_init(void)
 			err = -ENOMEM;
 			goto fail;
 		}
-		err = sysfs_create_group(f->obj, f->custom ? &group : &profiles);
+		err = sysfs_create_group(f->obj, &group);
 		if (err) {
 			kobject_put(f->obj);
 			f->obj = NULL;
@@ -606,13 +855,17 @@ static int __init extra_init(void)
 		++count;
 	}
 	if (count) {
+		register_tachometers();
 		if (has_full_speed()) {
 			err = sysfs_create_file(power_root, &fan_switch.attr);
 			if (err)
 				goto fail;
 			fan_switch_present = true;
 		}
-		register_tachometers();
+		err = sysfs_create_file(power_root, &abi.attr);
+		if (err)
+			goto fail;
+		abi_present = true;
 		return 0;
 	}
 	err = -ENODEV;
@@ -623,6 +876,6 @@ fail:
 
 module_init(extra_init);
 module_exit(remove_power_files);
-MODULE_DESCRIPTION("Lenovo 82WM profiles, limits, fan RPM and full-speed switch for Ubuntu 7.0");
+MODULE_DESCRIPTION("Lenovo Legion Gen 8-10 WMI power, thermal and read-only fan telemetry");
 MODULE_LICENSE("GPL");
-MODULE_VERSION("0.4.0");
+MODULE_VERSION("0.5.0");
