@@ -53,7 +53,7 @@ elif op not in ("auth-check", "driver", "monitor"):
         result = self.upgrade()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "calls").read_text().splitlines(), [
-            "report", "save", "install -i dist/legion-power_0.6.0_all.deb dist/legion-power-extra-dkms_0.4.0_all.deb",
+            "report", "save", "install -i dist/legion-power_0.6.1_all.deb dist/legion-power-extra-dkms_0.4.0_all.deb",
             "auth-check", "driver", "status", "status", "monitor"])
         self.assertEqual(len(list((self.root / "backups").glob("*.json"))), 1)
 

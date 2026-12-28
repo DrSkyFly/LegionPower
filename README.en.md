@@ -1,6 +1,6 @@
 # Legion Power
 
-**English** · [Русский](README.md) · [Download 0.6.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.0) · [User guide](docs/guide.en.md) · [Build from source](docs/build.en.md)
+**English** · [Русский](README.md) · [Download 0.6.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.1) · [User guide](docs/guide.en.md) · [Build from source](docs/build.en.md)
 
 [![Checks](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml/badge.svg)](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml)
 
@@ -12,7 +12,7 @@
 
 These screenshots show a Legion R9000P ARX8 with a Ryzen 9 7945HX and GeForce RTX 4060. Click either image for the full size. The settings shown are specific to that machine.
 
-**New in 0.6.0** · Build a Custom draft from a factory profile with **Start from → Copy**. A separate button switches fans to full speed or back to automatic control immediately. The CPU panel shows CCD1 and CCD2 temperatures when available.
+**New in 0.6.1** · Open **Monitoring**, switch to **Power** and return to see how readings changed over the last minute. Legion Power keeps sampling without redrawing the hidden graph. If you have 0.6.0, update only the application package.
 
 ## Install
 
@@ -20,12 +20,12 @@ Download **one** application package from the [release page](https://github.com/
 
 | Distribution | Download | Command |
 |---|---|---|
-| Ubuntu, Mint, Debian | [DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.0/legion-power_0.6.0_all.deb) | `sudo apt install ./legion-power_0.6.0_all.deb` |
-| Fedora | [RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.0/legion-power-0.6.0-1.noarch.rpm) | `sudo dnf install ./legion-power-0.6.0-1.noarch.rpm` |
-| Arch Linux | [pacman package](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.0/legion-power-0.6.0-1-any.pkg.tar.zst) | `sudo pacman -U ./legion-power-0.6.0-1-any.pkg.tar.zst` |
-| Portable | [Archive](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.0/legion-power-0.6.0.tar.xz) | `tar -xf legion-power-0.6.0.tar.xz` |
+| Ubuntu, Mint, Debian | [DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power_0.6.1_all.deb) | `sudo apt install ./legion-power_0.6.1_all.deb` |
+| Fedora | [RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power-0.6.1-1.noarch.rpm) | `sudo dnf install ./legion-power-0.6.1-1.noarch.rpm` |
+| Arch Linux | [pacman package](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power-0.6.1-1-any.pkg.tar.zst) | `sudo pacman -U ./legion-power-0.6.1-1-any.pkg.tar.zst` |
+| Portable | [Archive](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/legion-power-0.6.1.tar.xz) | `tar -xf legion-power-0.6.1.tar.xz` |
 
-Download [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.0/SHA256SUMS) alongside your package. Run `sha256sum --check --ignore-missing SHA256SUMS` and check that the chosen file is listed as `OK`.
+Download [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.6.1/SHA256SUMS) alongside your package. Run `sha256sum --check --ignore-missing SHA256SUMS` and check that the chosen file is listed as `OK`.
 
 After installation, run `legion-power` as a regular user or launch **Legion Power** from your application menu. Select **English**, **Русский** or the system language in the upper left corner.
 
@@ -36,7 +36,7 @@ After installation, run `legion-power` as a regular user or launch **Legion Powe
 The portable archive lets you inspect the available controls without administrator access or firmware writes.
 
 ```sh
-cd legion-power-0.6.0
+cd legion-power-0.6.1
 ./tools/check-compat
 ./legion-power status
 ./legion-power monitor

@@ -43,7 +43,9 @@ Use the same button to restore automatic control before leaving Custom. **Revert
 
 ## Monitoring
 
-Open **Monitoring** with **Alt+2**. Return to **Power** with **Alt+1**. Sampling runs about once a second while the tab is visible and the window is not minimized. The graph holds up to one minute of data in memory. Hover over a point for the values at that time. The buttons next to the time pause sampling and clear graph history.
+Open **Monitoring** with **Alt+2** to start sampling about once a second. Return to **Power** with **Alt+1**. Sampling continues without redrawing the hidden graph. When you return to **Monitoring**, the graph shows up to one minute of readings held in memory. Hover over a point for the values at that time.
+
+Use the buttons next to the time to pause sampling or clear the graphs. A manual pause stays in effect across tabs. Sampling also pauses while the window is minimized and stops when you close it. Missing readings leave gaps in the graph.
 
 When available, **CCD1** and **CCD2** show individual chiplet temperatures to the right of the main CPU temperature. Each reading disappears independently if its sensor stops responding.
 
@@ -95,11 +97,11 @@ Launch the GUI as a regular user. The system package installs a privileged helpe
 
 Use this package **only if all three checks match**. Run `./tools/check-compat` and look for model `82WM`, BIOS `LPCN62WW` and Linux `7.0.x`. If the module is already installed at version 0.4.0, only the app needs an update.
 
-Download the [application and optional DKMS package](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.0) into one directory. Verify their hashes against `SHA256SUMS`. With Secure Boot enabled the DKMS signing key must be enrolled. See [Ubuntu's Secure Boot documentation](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/).
+Download the [application and optional DKMS package](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.1) into one directory. Verify their hashes against `SHA256SUMS`. With Secure Boot enabled the DKMS signing key must be enrolled. See [Ubuntu's Secure Boot documentation](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/).
 
 ```sh
 sudo apt install dkms build-essential "linux-headers-$(uname -r)"
-sudo apt install ./legion-power_0.6.0_all.deb ./legion-power-extra-dkms_0.4.0_all.deb
+sudo apt install ./legion-power_0.6.1_all.deb ./legion-power-extra-dkms_0.4.0_all.deb
 legion-power driver
 legion-power status
 ```

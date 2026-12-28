@@ -1,5 +1,10 @@
 # Изменения · Changelog
 
+## [0.6.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.1)
+
+- После первого открытия «Мониторинга» датчики продолжают опрашиваться на вкладке «Питание». Смена вкладки больше не создаёт разрывов на графике. Скрытый график обновляется при возврате. Ручная пауза сохраняется.
+- After you first open Monitoring, sensor sampling continues on the Power tab. Switching tabs no longer leaves gaps in the graph. The graph redraws on return and a manual pause stays in effect.
+
 ## [0.6.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.6.0)
 
 - В Custom доступно копирование штатных настроек BIOS в черновик без смены профиля. Запись только по кнопке «Применить».

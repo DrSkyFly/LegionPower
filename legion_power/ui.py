@@ -253,6 +253,8 @@ class Window(Adw.ApplicationWindow):
         self.main.set_bottom_bar_style(Adw.ToolbarStyle.RAISED)
         self.stack.connect("notify::visible-child", self.change_page)
         self.connect("close-request", self.close_requested)
+        # Programmatic destruction can bypass close-request.
+        self.connect("unrealize", lambda *_: self.monitor.stop())
         for key, shortcut, handler in (("read", "<Control>r", self.reload_page),
                                        ("store", "<Control>s", self.save_custom),
                                        ("power", "<Alt>1", lambda: self.show_page("power")),
@@ -330,6 +332,7 @@ class Window(Adw.ApplicationWindow):
             return True
         self.closed = True
         self.monitor.activate(False, self.names)
+        self.monitor.stop()
         GLib.source_remove(self.timer)
         return False
 

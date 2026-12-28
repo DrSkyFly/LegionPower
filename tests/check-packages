@@ -10,8 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 LINUX = DIST / "linux"
-NAME = "legion-power-0.6.0"
-DEB = DIST / "legion-power_0.6.0_all.deb"
+NAME = "legion-power-0.6.1"
+DEB = DIST / "legion-power_0.6.1_all.deb"
 DKMS = DIST / "legion-power-extra-dkms_0.4.0_all.deb"
 RPM = LINUX / f"{NAME}-1.noarch.rpm"
 ARCH = LINUX / f"{NAME}-1-any.pkg.tar.zst"

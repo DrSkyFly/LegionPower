@@ -360,6 +360,8 @@ class Dashboard(Gtk.ScrolledWindow):
         self.names = ("", "")
         self.timer = None
         self.pending = False
+        # active tracks the selected tab. The timer belongs to the window
+        # after the first visit, so CPU counters survive a trip to Power.
         self.active = False
         self.generation = 0
         self.history = deque(maxlen=65)
@@ -491,12 +493,12 @@ class Dashboard(Gtk.ScrolledWindow):
             if self.theme_handler is None:
                 self.theme_handler = Adw.StyleManager.get_default().connect("notify::dark", self._theme)
                 self._theme()
+                if self.timer is not None and self.last_sample:
+                    self.display(*self.last_sample)
             self.start()
-        else:
-            if self.theme_handler is not None:
-                Adw.StyleManager.get_default().disconnect(self.theme_handler)
-                self.theme_handler = None
-            self.stop()
+        elif self.theme_handler is not None:
+            Adw.StyleManager.get_default().disconnect(self.theme_handler)
+            self.theme_handler = None
 
     def activate(self, active, names):
         self.active, self.names = active, names
@@ -513,10 +515,11 @@ class Dashboard(Gtk.ScrolledWindow):
         self.poll()
 
     def stop(self):
+        if self.timer is None:
+            return
         self.generation += 1
-        if self.timer is not None:
-            GLib.source_remove(self.timer)
-            self.timer = None
+        GLib.source_remove(self.timer)
+        self.timer = None
         self.sampler = None
 
     def toggle_pause(self, toggle):
@@ -532,11 +535,12 @@ class Dashboard(Gtk.ScrolledWindow):
             self._visibility()
 
     def poll(self):
-        if self.timer is None or not self.active:
+        if self.timer is None:
             return False
-        if self.pending:
+        window = self.get_root()
+        if self.pending or window is None or not window.get_mapped():
             return True
-        surface = self.get_native().get_surface() if self.get_native() else None
+        surface = window.get_surface()
         if isinstance(surface, Gdk.Toplevel) and surface.get_state() & Gdk.ToplevelState.MINIMIZED:
             return True
         if self.simulated:
@@ -563,11 +567,9 @@ class Dashboard(Gtk.ScrolledWindow):
 
         def done(sample, problem):
             self.pending = False
-            if self.generation != generation or not self.active:
+            if self.generation != generation:
                 return
             self.render(monitor.elapsed_time(), monitor.Sample() if problem else sample, failed=bool(problem))
-            if problem:
-                self.live.remove_css_class("monitor-live")
         self.background(task, done)
         return True
 
@@ -638,7 +640,8 @@ class Dashboard(Gtk.ScrolledWindow):
         while self.history and now - self.history[0][0] > WINDOW:
             self.history.popleft()
         self.last_sample = (sample, failed, time.strftime("%H:%M:%S"))
-        self.display(*self.last_sample)
+        if self.active and self.get_mapped():
+            self.display(*self.last_sample)
 
     def display(self, sample, failed, timestamp):
         if failed:

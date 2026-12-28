@@ -78,12 +78,16 @@ def check_availability():
     """Zero is a reading. Exercise all combinations without mapping the page."""
     page = Dashboard(None, None)
 
+    def show(stamp, sample):
+        page.render(stamp, sample)
+        page.display(*page.last_sample)
+
     def chip(mask):
         return monitor.Chip(**{series[0]: 0 for series, bit in zip(SERIES, mask) if bit})
 
     for stamp, bits in enumerate(product((False, True), repeat=2 * len(SERIES))):
         cpu, gpu = bits[:len(SERIES)], bits[len(SERIES):]
-        page.render(stamp, monitor.Sample(cpu=chip(cpu), gpu=chip(gpu)))
+        show(stamp, monitor.Sample(cpu=chip(cpu), gpu=chip(gpu)))
         for panel, mask in ((page.cpu, cpu), (page.gpu, gpu)):
             fields = (*panel.big, panel.usage, panel.fan, panel.clock)
             assert tuple(f.get_parent().get_visible() for f in fields) == mask
@@ -98,7 +102,7 @@ def check_availability():
         charge, state, power, health, cycles = bits
         battery = monitor.Battery("Full" if state else "Unknown", 0 if charge else None,
                                   0 if power else None, 0 if health else None, 0 if cycles else None)
-        page.render(stamp, monitor.Sample(battery=battery))
+        show(stamp, monitor.Sample(battery=battery))
         assert page.lower.get_visible() == page.battery.get_visible() == any(bits)
         assert page.charge.get_visible() == page.battery_bar.get_visible() == charge
         assert page.bat_status.get_visible() == state
@@ -387,6 +391,49 @@ def check_custom_controls(app):
     pump()
 
 
+def check_monitor_tabs(win, fan):
+    """Keep collecting on Power and paint the completed history on return."""
+    page = win.monitor
+    page.buttons[3].set_active(True)
+    timer, sampler = page.timer, page.sampler
+    assert timer is not None and sampler is not None
+    # Complete a read started on Monitoring after the user selects Power.
+    with patch.object(page, "background") as background:
+        page.poll()
+        win.show_page("power")
+        page.poll()
+        background.assert_called_once()
+        read, done = background.call_args.args
+        put(fan / "fan2_input", "3200")
+        done(read(), "")
+        assert page.history[-1][1].gpu.fan_rpm == 3200
+    wait(win)
+    assert not page.active and win.bottom.get_visible() and win.menu.get_visible()
+    start = len(page.history)
+    put(fan / "fan2_input", "3500")
+    with patch.object(page, "display", wraps=page.display) as display:
+        pump(.1, lambda: len(page.history) >= start + 3 and not page.pending)
+        display.assert_not_called()
+    assert page.history[-1][1].gpu.fan_rpm == 3500
+    assert page.gpu.fan.get_text() == "3100 об/мин"
+    win.show_page("monitor")
+    pump()
+    assert page.timer == timer and page.sampler is sampler
+    assert page.gpu.fan.get_text() == "3500 об/мин"
+    assert page.plot.end == page.history[-1][0]
+    assert [len(line) for line in page.plot.paths[1]] == [len(page.history)]
+    win.show_page("power")
+    wait(win)
+    assert page.timer == timer and page.sampler is sampler
+    win.set_visible(False)
+    with patch.object(page, "background") as background:
+        page.poll()
+        background.assert_not_called()
+    win.present()
+    wait(win)
+    assert page.timer == timer and page.sampler is sampler
+
+
 def check():
     app = Adw.Application(application_id="org.example.LegionPowerTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register(None)
@@ -405,6 +452,7 @@ def check():
     win = Window(app, rig, fake_send)
     win.present()
     wait(win)
+    assert win.monitor.timer is None and not win.monitor.history
     assert len(win.rows) == 8 and len(win.modes) == 4 and not win.apply.get_sensitive()
     assert not win.fan_button.get_visible()
     win.preset_choice.set_selected(0)
@@ -442,7 +490,13 @@ def check():
     assert win.monitor.cpu.fan.get_text() == "0 об/мин"
     assert win.monitor.gpu.fan.get_text() == "2700 об/мин"
     win.monitor.pause.set_active(True)
-    assert win.monitor.timer is None
+    paused = tuple(win.monitor.history)
+    win.show_page("power")
+    wait(win)
+    win.show_page("monitor")
+    pump()
+    assert win.monitor.timer is None and tuple(win.monitor.history) == paused
+    assert win.monitor.pause.get_active() and "Пауза" in win.monitor.status.get_text()
     win.monitor.clear.emit("clicked")
     win.reload_page()
     win.save_custom()
@@ -453,9 +507,7 @@ def check():
     win.monitor.pause.set_active(False)
     pump(.4, lambda: not win.monitor.pending)
     assert win.monitor.gpu.fan.get_text() == "3100 об/мин"
-    win.show_page("power")
-    wait(win)
-    assert win.monitor.timer is None and win.bottom.get_visible() and win.menu.get_visible()
+    check_monitor_tabs(win, fan)
     assert not sent and not rig.writes and win.changes == {"spl": 59, "ctgp": 75}
     assert win.apply.get_sensitive()
     win.save_custom()
@@ -524,7 +576,17 @@ def check():
     win.set_default_size(706, 730)
     capture(win, "dark")
     assert len(sent) == 3
-    win.close()
+    # A read that finishes after the window closes must not append a sample.
+    page = win.monitor
+    pump(.05, lambda: not page.pending)
+    with patch.object(page, "background") as background:
+        page.poll()
+        assert page.pending
+        history = tuple(page.history)
+        win.close()
+        background.call_args.args[1](monitor.Sample(), "")
+        assert not page.pending and tuple(page.history) == history
+        assert page.timer is None and page.sampler is None and page.theme_handler is None
     rig.close()
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
     check_availability()
