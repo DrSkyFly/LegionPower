@@ -16,9 +16,9 @@
 
 ## Установка
 
-Выберите строку своей системы. Для начала можно установить только приложение. Если штатных функций ядра недостаточно, скачайте также модуль из той же строки. Оба файла устанавливаются [по инструкции для вашей системы](docs/compatibility.md#установка-dkms).
+Выберите строку своей системы. Для начала можно установить только приложение. Если штатных функций ядра недостаточно, скачайте также модуль DKMS из той же строки. Оба файла устанавливаются [по инструкции для вашей системы](docs/compatibility.md#установка-dkms).
 
-| Система | Приложение 0.7.0 | Дополнительный модуль 0.5.0 |
+| Система | Приложение 0.7.0 | Модуль DKMS 0.5.0 |
 |---|---|---|
 | Ubuntu, Mint, Debian | [Приложение DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power_0.7.0_all.deb) | [Модуль DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms_0.5.0_all.deb) |
 | Fedora | [Приложение RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0-1.noarch.rpm) | [Модуль RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |

@@ -10,7 +10,7 @@ Legion Power looks for the Lenovo [GameZone](https://docs.kernel.org/wmi/devices
 
 | Configuration | Coverage |
 |---|---|
-| Legion R9000P ARX8, 82WM, BIOS LPCN62WW | Earlier releases tested on real hardware with Ubuntu 26.04, Linux 7.0, Ryzen 9 7945HX and RTX 4060. The optional module below supplies additional controls and fan readings. |
+| Legion R9000P ARX8, 82WM, BIOS LPCN62WW | Earlier releases tested on real hardware with Ubuntu 26.04, Linux 7.0, Ryzen 9 7945HX and RTX 4060. The DKMS module supplies additional controls and fan readings. |
 | Gen 8–10 with AMD or Intel processors | Six simulated configurations cover different combinations of controls and missing features. Confirm support on the target device. |
 | Other models | Standard Linux interfaces may work. A product name or GPU model alone does not establish support. |
 
@@ -146,7 +146,7 @@ Check for `legion-power-extra/0.5.0` on your running kernel. If an old module is
 
 ## Uninstall
 
-Restore automatic fan control and any saved limits you need before uninstalling. Removing software leaves firmware settings unchanged. Use `sudo apt remove legion-power`, `sudo dnf remove legion-power` or `sudo pacman -R legion-power`. To remove the optional module, use the same command with the package name `legion-power-extra-dkms`. Reboot to unload any remaining instance.
+Restore automatic fan control and any saved limits you need before uninstalling. Removing software leaves firmware settings unchanged. Use `sudo apt remove legion-power`, `sudo dnf remove legion-power` or `sudo pacman -R legion-power`. To remove the DKMS module, use the same command with the package name `legion-power-extra-dkms`. Reboot to unload any remaining instance.
 
 ## Technical references
 

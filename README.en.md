@@ -16,9 +16,9 @@ These screenshots show a Legion R9000P ARX8 with a Ryzen 9 7945HX and GeForce RT
 
 ## Install
 
-Choose your distribution below. Start with the app if the stock kernel already provides the settings you need. For additional controls, download the companion package from the same row. Follow the [installation instructions for your distribution](docs/guide.en.md#install-dkms).
+Choose your distribution below. Start with the app if the stock kernel already provides the settings you need. For additional controls, download the DKMS module from the same row. Follow the [installation instructions for your distribution](docs/guide.en.md#install-dkms).
 
-| Distribution | App 0.7.0 | Optional module 0.5.0 |
+| Distribution | App 0.7.0 | DKMS module 0.5.0 |
 |---|---|---|
 | Ubuntu, Mint, Debian | [App DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power_0.7.0_all.deb) | [Module DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms_0.5.0_all.deb) |
 | Fedora | [App RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0-1.noarch.rpm) | [Module RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |

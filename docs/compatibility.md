@@ -138,7 +138,7 @@ legion-power status
 |---|---|
 | [Ubuntu 26.04 LTS](https://ubuntu.com/kernel/docs/reference/hwe-kernels/) и варианты с тем же ядром | Проверены Ubuntu 26.04.1, Linux 7.0 и 82WM. На другом BIOS или другом ноутбуке сначала проверьте штатные интерфейсы. |
 | [Linux Mint 27](https://www.linuxmint.com/rel_adrien_whatsnew.php) | База Ubuntu 26.04 и ядро 7.0. Основной DEB подходит по зависимостям. |
-| [Ubuntu 26.10](https://documentation.ubuntu.com/release-notes/26.10/) | Ветка 7.3. Кандидат для проверки лимитов NVIDIA без дополнительного модуля. |
+| [Ubuntu 26.10](https://documentation.ubuntu.com/release-notes/26.10/) | Ветка 7.3. Кандидат для проверки лимитов NVIDIA без модуля DKMS. |
 | [Fedora 44 и 45](https://packages.fedoraproject.org/pkgs/kernel/kernel/) | В обновлениях есть ядра 7.3. Для Fedora 45 оба драйвера есть в [kernel-modules](https://packages.fedoraproject.org/pkgs/kernel/kernel-modules/fedora-45.html). |
 | [Arch Linux](https://archlinux.org/packages/core/x86_64/linux/) | Подходит с актуальным ядром и библиотеками. На Manjaro, EndeavourOS и других производных проверяйте фактические версии и доступность зависимостей. |
 | [Debian 13](https://packages.debian.org/trixie/linux-image-amd64) | [GTK 4.18](https://packages.debian.org/trixie/gir1.2-gtk-4.0) и [libadwaita 1.7](https://packages.debian.org/trixie/gir1.2-adw-1) подходят. Ядро 6.12 без переноса драйверов слишком старое. В [trixie-backports](https://packages.debian.org/trixie-backports/linux-image-amd64) есть новое ядро. Смена ядра — отдельное решение, см. [руководство Debian](https://backports.debian.org/Instructions/). |
