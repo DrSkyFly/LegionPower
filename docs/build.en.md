@@ -7,7 +7,7 @@ Use the full source tree and run the build scripts as a regular user. A Lenovo l
 ## Get the release sources
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
+git clone --branch v0.7.1 --depth 1 https://github.com/DrSkyFly/LegionPower.git
 cd LegionPower
 ```
 
@@ -31,7 +31,7 @@ sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 pkexec kmod 
 Install or upgrade the application with the following commands.
 
 ```sh
-sudo apt install ./dist/legion-power_0.7.0_all.deb
+sudo apt install ./dist/legion-power_0.7.1_all.deb
 legion-power status
 ```
 
@@ -45,7 +45,7 @@ The script creates two RPMs in `dist/linux/`. To install both, use `dkms` and `k
 sudo dnf install git bash coreutils tar xz desktop-file-utils rpm-build
 ./tools/build-linux --rpm
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo dnf install ./dist/linux/legion-power-0.7.0-1.noarch.rpm
+sudo dnf install ./dist/linux/legion-power-0.7.1-1.noarch.rpm
 ```
 
 ## Arch Linux
@@ -56,14 +56,14 @@ The script produces two pacman packages in `dist/linux/`. The [hooks shipped by 
 sudo pacman -S --needed base-devel git desktop-file-utils libarchive xz zstd
 ./tools/build-linux --arch
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo pacman -U ./dist/linux/legion-power-0.7.0-1-any.pkg.tar.zst
+sudo pacman -U ./dist/linux/legion-power-0.7.1-1-any.pkg.tar.zst
 ```
 
 The build uses `makepkg`. The distribution package manager resolves the application dependencies during installation.
 
 ## Portable build
 
-Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.7.0.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
+Install Bash, GNU tar, coreutils, xz and `desktop-file-validate` from desktop-file-utils. Run `./tools/build-linux` to produce `dist/linux/legion-power-0.7.1.tar.xz`. The `--rpm` and `--arch` builds also produce this archive.
 
 To run from the source directory, try `./legion-power --lang en status` or `./legion-power demo amd-8`. Hardware writes require the installed system helper.
 

@@ -27,6 +27,10 @@ Select **EN / RU** at the top left. The default uses the system language, fallin
 3. **Ctrl+S** saves a local preset. The top right menu previews your preset, the values before the last change, the original limits or factory defaults. Review the preview before applying.
 4. **Ctrl+R** refreshes the readings and can discard pending edits. External changes such as Fn+Q can invalidate the current draft. The app blocks writes from a stale view.
 
+The Custom editor links the CPU limits. Starting at **60 / 60 / 70 W**, raising the sustained limit to 65 W gives **65 / 65 / 70 W**. Raising it to 90 W brings all three limits to 90 W. Lowering the peak limit to 80 W then brings the other two down to 80 W.
+
+Sliders and numeric fields respect each stage's step size and any read-only limits. CPU limits for combined CPU and GPU load form a separate group. Changes stay in the editor until you click **Apply**. On the command line, specify each change explicitly.
+
 Standard profiles are read only. The app distinguishes firmware presets from limits reported by a running driver. On battery or under load, actual limits and measured consumption may differ from both.
 
 ## Start from a factory profile
@@ -99,27 +103,27 @@ Launch the GUI as a regular user. The system package installs a privileged helpe
 
 Check `uname -r` and run `./tools/check-compat` from the portable archive. Discovery requires a recognized Legion family in DMI and firmware that exposes GameZone, Other Mode and CAP01. The stock GameZone driver handles profiles. The GPU power controls use Lenovo's NVIDIA interface.
 
-Download both packages for your distribution and `SHA256SUMS` from the [0.7.0 release](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0). In that directory run `sha256sum --check --ignore-missing SHA256SUMS` and confirm that **both** packages appear with `OK`.
+Download both packages for your distribution and `SHA256SUMS` from the [0.7.1 release](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1). In that directory run `sha256sum --check --ignore-missing SHA256SUMS` and confirm that **both** packages appear with `OK`.
 
 **Ubuntu, Mint, Debian**
 
 ```sh
 sudo apt install dkms build-essential "linux-headers-$(uname -r)" \
-  ./legion-power_0.7.0_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
+  ./legion-power_0.7.1_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
 ```
 
 **Fedora**
 
 ```sh
 sudo dnf install dkms "kernel-devel-$(uname -r)" \
-  ./legion-power-0.7.0-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
+  ./legion-power-0.7.1-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
 ```
 
 **Arch Linux**
 
 ```sh
 sudo pacman -S --needed dkms linux-headers
-sudo pacman -U ./legion-power-0.7.0-1-any.pkg.tar.zst \
+sudo pacman -U ./legion-power-0.7.1-1-any.pkg.tar.zst \
   ./legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst
 ```
 

@@ -1,5 +1,12 @@
 # Изменения · Changelog
 
+## [0.7.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1)
+
+- В Custom связанные лимиты CPU теперь подстраиваются при перемещении ползунка или вводе числа. При повышении длительного лимита растут только те ступени, которые оказались ниже него. При снижении пикового лимита действует обратное правило. Запись по-прежнему требует нажатия «Применить».
+- Для перехода с 0.7.0 достаточно обновить приложение. Модуль DKMS 0.5.0 остаётся прежним.
+- Custom now adjusts linked CPU limits as you move a slider or enter a value. Raising the sustained limit lifts only the stages below it. Lowering the peak limit brings down any stages above it. Changes still require **Apply**.
+- To upgrade from 0.7.0, update the app only. The DKMS module stays at 0.5.0.
+
 ## [0.7.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0)
 
 - Модуль DKMS 0.5.0 для Legion Gen 8–10 на AMD и Intel определяет по таблицам прошивки до 18 параметров, штатные значения профилей и до четырёх тахометров. Логика распознавания перенесена из Linux 7.2. Для Ubuntu, Fedora и Arch Linux доступны отдельные пакеты приложения и модуля.

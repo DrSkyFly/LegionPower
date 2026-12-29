@@ -24,6 +24,73 @@ class CustomTest(TestCase):
         self.sleep = pause.start()
         self.addCleanup(pause.stop)
 
+    def test_edit_moves_only_crossed_limits_and_defers_writes(self):
+        state = self.before
+        pending = {"ctgp": 75, "cpu_temp": 89}
+        first = client.edit_limit(state, pending, "spl", 65)
+        self.assertEqual(first, pending | {"spl": 65, "sppt": 65})
+        high = client.edit_limit(state, first, "spl", 115)
+        self.assertEqual(high, pending | {"spl": 115, "sppt": 115, "fppt": 115})
+        self.assertEqual(client.edit_limit(state, high, "spl", 60),
+                         pending | {"sppt": 115, "fppt": 115})
+        middle = client.edit_limit(state, high, "sppt", 90)
+        self.assertEqual(middle, pending | {"spl": 90, "sppt": 90, "fppt": 115})
+        peak = client.edit_limit(state, middle, "fppt", 70)
+        self.assertEqual(peak, pending | {"spl": 70, "sppt": 70})
+        self.assertEqual(client.edit_limit(state, peak, "sppt", 60), pending)
+        self.assertEqual(pending, {"ctgp": 75, "cpu_temp": 89})
+        self.assertFalse(self.hw.writes)
+        with self.assertRaises(core.PowerError):
+            client.request(state, "limits", {"spl": 115})
+        plan = client.edit_limit(state, {}, "spl", 115)
+        core.execute(self.hw, client.request(state, "limits", plan))
+        self.assertEqual(self.hw.writes, [(core.ATTRS[k], "115") for k in ("fppt", "sppt", "spl")])
+
+    def test_edit_uses_actual_steps_and_read_only_neighbours(self):
+        # Grids start at 50, 61 and 70 W. With a fixed peak at 80 W, the
+        # highest short-term step is 76 W, which also caps the sustained limit.
+        self.hw.limit("spl", self.hw.native, (60, 50, 111, 2, 70))
+        self.hw.limit("sppt", self.hw.native, (61, 61, 130, 5, 86))
+        self.hw.limit("fppt", self.hw.native, (80, 70, 150, 5, 100))
+        state = self.hw.state()
+        self.assertEqual(client.edit_limit(state, {}, "spl", 72), {"spl": 72, "sppt": 76})
+        high = client.edit_limit(state, {}, "spl", 110)
+        self.assertEqual(high, {"spl": 110, "sppt": 111, "fppt": 115})
+        self.assertEqual(client.edit_limit(state, high, "fppt", 70), {"spl": 66, "sppt": 66, "fppt": 70})
+        (self.hw.native / core.ATTRS["fppt"] / "current_value").chmod(0o444)
+        state = self.hw.state()
+        capped = client.edit_limit(state, {}, "spl", 110)
+        self.assertEqual(capped, {"spl": 76, "sppt": 76})
+        self.assertEqual(core.plan_limits(state, capped), capped)
+        self.assertFalse(self.hw.writes)
+
+    def test_edit_with_missing_stages_and_separate_load_limits(self):
+        state = demo.sample("amd-10")
+        # Missing PL2 must not hide a valid PL3 or invent a PL2 value.
+        state = replace(state, limits={k: v for k, v in state.limits.items() if k != "sppt"})
+        first = client.edit_limit(state, {}, "spl", 115)
+        self.assertEqual(first, {"spl": 115, "fppt": 115})
+        down = client.edit_limit(state, first, "ipl", 80)
+        self.assertEqual(down, {"spl": 80, "fppt": 80, "ipl": 80})
+        mixed = client.edit_limit(state, down, "sppt_cl", 105)
+        self.assertEqual(mixed, down | {"sppt_cl": 105, "fppt_cl": 105, "ipl_cl": 105})
+        self.assertEqual(core.plan_limits(state, mixed), mixed)
+        base = demo.sample("intel-10")
+        self.assertEqual(client.edit_limit(base, {"tau": 41}, "spl", 180),
+                         {"tau": 41, "spl": 180, "sppt": 180})
+
+    def test_read_only_floor_and_impossible_firmware_ranges(self):
+        self.hw.limit("spl", self.hw.native, (85, 50, 115, 1, 70))
+        self.hw.limit("sppt", self.hw.native, (91, 61, 130, 5, 86))
+        self.hw.limit("fppt", self.hw.native, (100, 70, 150, 5, 100))
+        (self.hw.native / core.ATTRS["spl"] / "current_value").chmod(0o444)
+        state = self.hw.state()
+        self.assertEqual(client.edit_limit(state, {}, "fppt", 70), {"sppt": 86, "fppt": 90})
+        self.hw.limit("fppt", self.hw.native, (70, 70, 80, 1, 75))
+        with self.assertRaises(core.PowerError):
+            client.edit_limit(self.hw.state(), {}, "sppt", 96)
+        self.assertFalse(self.hw.writes)
+
     def test_preview_all_three_without_writing(self):
         state = self.before
         self.assertEqual(list(state.presets), list(core.STANDARD))

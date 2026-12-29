@@ -1,6 +1,6 @@
 # Legion Power
 
-**English** · [Русский](README.md) · [Download 0.7.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0) · [User guide](docs/guide.en.md) · [Build from source](docs/build.en.md)
+**English** · [Русский](README.md) · [Download 0.7.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1) · [User guide](docs/guide.en.md) · [Build from source](docs/build.en.md)
 
 [![Checks](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml/badge.svg)](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml)
 
@@ -12,20 +12,22 @@
 
 These screenshots show a Legion R9000P ARX8 with a Ryzen 9 7945HX and GeForce RTX 4060. Click either image for the full size. The settings shown are specific to that machine.
 
-**New in 0.7.0** · One optional DKMS module discovers power limits, increments and temperature thresholds on AMD and Intel Legion Gen 8–10 laptops. It adapts the detection logic from [Linux 7.2](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1326-L1377). Each laptop supplies its own settings through firmware tables.
+**New in 0.7.1** · The Custom editor links the CPU sliders. Raising the sustained limit above the short-term or peak limit brings those limits up with it. Changes take effect when you click **Apply**. To upgrade from 0.7.0, install just the new app.
+
+The optional **DKMS module 0.5.0** discovers power limits, increments and temperature thresholds on AMD and Intel Legion Gen 8–10 laptops. It adapts the detection logic from [Linux 7.2](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1326-L1377). Each laptop supplies its own settings through firmware tables.
 
 ## Install
 
 Choose your distribution below. Start with the app if the stock kernel already provides the settings you need. For additional controls, download the DKMS module from the same row. Follow the [installation instructions for your distribution](docs/guide.en.md#install-dkms).
 
-| Distribution | App 0.7.0 | DKMS module 0.5.0 |
+| Distribution | App 0.7.1 | DKMS module 0.5.0 |
 |---|---|---|
-| Ubuntu, Mint, Debian | [App DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power_0.7.0_all.deb) | [Module DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms_0.5.0_all.deb) |
-| Fedora | [App RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0-1.noarch.rpm) | [Module RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |
-| Arch Linux | [App for pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0-1-any.pkg.tar.zst) | [Module for pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst) |
-| Portable | [Archive with diagnostics](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/legion-power-0.7.0.tar.xz) | — |
+| Ubuntu, Mint, Debian | [App DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power_0.7.1_all.deb) | [Module DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-extra-dkms_0.5.0_all.deb) |
+| Fedora | [App RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-0.7.1-1.noarch.rpm) | [Module RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |
+| Arch Linux | [App for pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-0.7.1-1-any.pkg.tar.zst) | [Module for pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst) |
+| Portable | [Archive with diagnostics](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-0.7.1.tar.xz) | — |
 
-Download [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.0/SHA256SUMS) alongside your package. Run `sha256sum --check --ignore-missing SHA256SUMS` and check that the chosen file is listed as `OK`.
+Download [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/SHA256SUMS) alongside your package. Run `sha256sum --check --ignore-missing SHA256SUMS` and check that the chosen file is listed as `OK`.
 
 After installation, run `legion-power` as a regular user or launch **Legion Power** from your application menu. Select **English**, **Русский** or the system language in the upper left corner.
 
@@ -36,8 +38,8 @@ After installation, run `legion-power` as a regular user or launch **Legion Powe
 The portable archive lets you inspect the available controls without administrator access or firmware writes.
 
 ```sh
-tar -xf legion-power-0.7.0.tar.xz
-cd legion-power-0.7.0
+tar -xf legion-power-0.7.1.tar.xz
+cd legion-power-0.7.1
 ./tools/check-compat
 ./legion-power status
 ./legion-power monitor

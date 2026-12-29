@@ -45,8 +45,10 @@ ATTRS = {
     "offset": "gpu_nv_ac_offset", "bpl": "gpu_nv_bpl",
     "cpu_temp": "cpu_temp", "gpu_temp": "gpu_temp",
 }
-CPU = ("spl", "sppt", "fppt", "ipl", "apu_spl", "tau")
-CROSS = ("cross", "spl_cl", "sppt_cl", "fppt_cl", "ipl_cl")
+CPU_STAGES = ("spl", "sppt", "fppt", "ipl")
+CROSS_STAGES = ("spl_cl", "sppt_cl", "fppt_cl", "ipl_cl")
+CPU = (*CPU_STAGES, "apu_spl", "tau")
+CROSS = ("cross", *CROSS_STAGES)
 GPU = ("ctgp", "boost", "gpu_to_cpu", "offset", "bpl")
 THERMAL = ("cpu_temp", "gpu_temp")
 EXTRA_KEYS = frozenset(("cross", "ctgp", "boost", "gpu_to_cpu", "offset", *THERMAL))
@@ -215,6 +217,12 @@ class State:
 
     def values(self) -> dict[str, int]:
         return {k: v.value for k, v in self.limits.items() if v.editable}
+
+    def cpu_ladders(self) -> tuple[tuple[str, ...], ...]:
+        """Only stages with valid readings participate, including read-only ones."""
+        return tuple(tuple(k for k in group if k in self.limits
+                           and self.limits[k].accepts(self.limits[k].value))
+                     for group in (CPU_STAGES, CROSS_STAGES))
 
 
 def root_writable(path: Path) -> bool:
@@ -654,11 +662,9 @@ def plan_limits(state: State, changes: dict[str, int]) -> dict[str, int]:
     after = before | changes
     # Check only the available stages of the same ladder. APU and Tau have
     # different semantics. The standalone cross-load limit is not a PL stage.
-    for ladder in (("spl", "sppt", "fppt", "ipl"), ("spl_cl", "sppt_cl", "fppt_cl", "ipl_cl")):
-        if not changes.keys() & set(ladder):
+    for visible in state.cpu_ladders():
+        if not changes.keys() & set(visible):
             continue
-        visible = [k for k in ladder if k in state.limits and state.limits[k].value is not None
-                   and (k in after or state.limits[k].accepts(state.limits[k].value))]
         values = [after.get(k, state.limits[k].value) for k in visible]
         if values != sorted(values):
             names = [INTEL_NAMES[k] if state.vendor == "Intel" else k for k in visible]

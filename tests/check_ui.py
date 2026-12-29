@@ -243,6 +243,13 @@ def check_demo(app):
                 assert win.rows["cpu_temp"].get_last_child().get_text() == "°C"
                 assert win.rows["gpu_temp"].get_last_child().get_text() == "°C"
                 capture(win, "intel-10")
+                assert "PL1 ≤ PL2" in win.rows["spl"].spin.get_tooltip_text()
+                win.rows["spl"].spin.set_value(170)
+                assert win.changes == {"spl": 170, "sppt": 170}
+                win.rows["sppt"].scale.set_value(100)
+                assert win.changes == {"sppt": 100} and win.rows["spl"].spin.get_value() == 100
+                assert not win.rows["spl"].has_css_class("changed")
+                win.discard()
                 win.rows["tau"].spin.set_value(40)
                 assert "56 → 40 с" in win.status.get_label()
                 win.apply.emit("clicked")
@@ -314,8 +321,10 @@ def check_demo(app):
                 win.set_default_size(638, 730)
                 capture(win, "amd-10")
                 win.rows["spl_cl"].spin.set_value(60)
-                assert not win.apply.get_sensitive()
-                win.rows["sppt_cl"].spin.set_value(65)
+                assert win.changes == {"spl_cl": 60, "sppt_cl": 60}
+                win.rows["spl_cl"].scale.set_value(85)
+                assert win.changes == {"spl_cl": 85, "sppt_cl": 85, "fppt_cl": 85}
+                assert win.rows["spl"].spin.get_value() == initial.limits["spl"].value
                 assert win.apply.get_sensitive()
             if key in ("amd-9", "intel-9"):
                 assert len(win.cards) == (2 if key == "amd-9" else 1)
@@ -556,8 +565,21 @@ def check():
     assert win.changes == {"spl": 60, "ctgp": 65}
     win.discard()
     win.rows["spl"].scale.set_value(67)
-    assert not win.apply.get_sensitive()
+    assert win.changes == {"spl": 67, "sppt": 67} and win.apply.get_sensitive()
+    assert win.rows["fppt"].spin.get_value() == 70
+    win.rows["spl"].spin.set_text("95")
+    win.rows["spl"].spin.update()
+    for k in ("spl", "sppt", "fppt"):
+        row = win.rows[k]
+        assert row.scale.get_value() == row.spin.get_value() == 95 and row.has_css_class("changed")
+    assert win.changes == {"spl": 95, "sppt": 95, "fppt": 95}
+    assert "SPL ≤ sPPT ≤ fPPT" in win.rows["fppt"].scale.get_tooltip_text()
+    win.rows["fppt"].scale.set_value(70)
+    assert win.changes == {"spl": 70, "sppt": 70} and win.apply.get_sensitive()
+    assert not win.rows["fppt"].has_css_class("changed")
+    assert len(sent) == 1 and rig.state().values()["spl"] == 59
     win.discard()
+    assert not win.changes and not win.apply.get_sensitive()
     win.preview(None)
     assert win.changes["fppt"] == 102 and win.apply.get_sensitive()
     win.discard()

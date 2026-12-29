@@ -18,6 +18,9 @@ EN = {
     "Вт": "W",
     "Подключите блок питания.": "Connect the AC adapter.",
     # Settings and presets
+    "Соседние лимиты меняются автоматически, чтобы сохранить порядок {0}.":
+        "Nearby limits adjust automatically to keep {0}.",
+    "Диапазоны лимитов CPU несовместимы.": "The CPU limit ranges cannot satisfy the required order.",
     "Длительный": "Sustained",
     "Лимит процессора при длительной нагрузке.": "CPU power limit under sustained load.",
     "Кратковременный": "Short-term",

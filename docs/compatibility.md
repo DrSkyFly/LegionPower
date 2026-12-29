@@ -1,4 +1,4 @@
-# Legion Power 0.7.0 в Linux
+# Legion Power 0.7.1 в Linux
 
 Для нового ноутбука начните с проверки без установки. Программа работает со штатными интерфейсами Lenovo в Linux. Количество доступных параметров зависит от прошивки, версии и конфигурации ядра. Название видеокарты само по себе этого не определяет.
 
@@ -7,8 +7,8 @@
 Из каталога с переносимым архивом выполните без `sudo` следующие команды.
 
 ```sh
-tar -xf legion-power-0.7.0.tar.xz
-cd legion-power-0.7.0
+tar -xf legion-power-0.7.1.tar.xz
+cd legion-power-0.7.1
 ./tools/check-compat
 ./legion-power status
 ```
@@ -66,13 +66,13 @@ cd legion-power-0.7.0
 
 ## Установка
 
-Выберите **один** [пакет приложения](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0) для своей системы. Команды запускаются в каталоге со скачанным файлом. В проекте DEB находится в `dist/`, остальные файлы в `dist/linux/`. В каждом каталоге рядом с файлами есть `SHA256SUMS`. Для файлов из релиза скачайте также `SHA256SUMS`. Выполните `sha256sum --check --ignore-missing SHA256SUMS` и проверьте имя пакета и отметку `OK`. Это локальные сборки, без подписи репозитория и без автоматического канала обновлений.
+Выберите **один** [пакет приложения](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1) для своей системы. Команды запускаются в каталоге со скачанным файлом. В проекте DEB находится в `dist/`, остальные файлы в `dist/linux/`. В каждом каталоге рядом с файлами есть `SHA256SUMS`. Для файлов из релиза скачайте также `SHA256SUMS`. Выполните `sha256sum --check --ignore-missing SHA256SUMS` и проверьте имя пакета и отметку `OK`. Это локальные сборки, без подписи репозитория и без автоматического канала обновлений.
 
 | Система | Команда установки приложения |
 |---|---|
-| Ubuntu 24.04, 26.04, 26.10, Linux Mint 22.x и 27, Debian 13 | `sudo apt install ./legion-power_0.7.0_all.deb` |
-| Fedora Workstation или KDE 44/45 | `sudo dnf install ./legion-power-0.7.0-1.noarch.rpm` |
-| Arch Linux с обычным pacman | `sudo pacman -U ./legion-power-0.7.0-1-any.pkg.tar.zst` |
+| Ubuntu 24.04, 26.04, 26.10, Linux Mint 22.x и 27, Debian 13 | `sudo apt install ./legion-power_0.7.1_all.deb` |
+| Fedora Workstation или KDE 44/45 | `sudo dnf install ./legion-power-0.7.1-1.noarch.rpm` |
+| Arch Linux с обычным pacman | `sudo pacman -U ./legion-power-0.7.1-1-any.pkg.tar.zst` |
 
 После установки запустите `legion-power status`, затем `legion-power` или откройте **Legion Power** через меню приложений. Окно запускается от своего пользователя. Для записи требуется системный обработчик. Программа использует доступную авторизацию через sudo без ввода пароля или системное окно Polkit. Установка одного из трёх пакетов не меняет автозагрузку драйверов, профиль и лимиты. Удаление выполняется соответственно через `sudo apt remove legion-power`, `sudo dnf remove legion-power` или `sudo pacman -R legion-power`.
 
@@ -86,27 +86,27 @@ cd legion-power-0.7.0
 
 **До установки** проверьте `uname -r` и `./tools/check-compat` из архива. Поддержка зависит от имени семейства Legion в DMI и интерфейсов GameZone, Other Mode и CAP01 в прошивке. Модуль не добавляет профили к BIOS, где их нет. Для переключения нужен штатный GameZone. Поддержка лимитов GPU относится к интерфейсу Lenovo для NVIDIA.
 
-Скачайте два пакета для своей системы и `SHA256SUMS` из [релиза 0.7.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.0). В каталоге загрузки выполните `sha256sum --check --ignore-missing SHA256SUMS`. У обоих файлов должна быть отметка `OK`.
+Скачайте два пакета для своей системы и `SHA256SUMS` из [релиза 0.7.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1). В каталоге загрузки выполните `sha256sum --check --ignore-missing SHA256SUMS`. У обоих файлов должна быть отметка `OK`.
 
 **Ubuntu, Mint, Debian**
 
 ```sh
 sudo apt install dkms build-essential "linux-headers-$(uname -r)" \
-  ./legion-power_0.7.0_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
+  ./legion-power_0.7.1_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
 ```
 
 **Fedora**
 
 ```sh
 sudo dnf install dkms "kernel-devel-$(uname -r)" \
-  ./legion-power-0.7.0-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
+  ./legion-power-0.7.1-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
 ```
 
 **Arch Linux**
 
 ```sh
 sudo pacman -S --needed dkms linux-headers
-sudo pacman -U ./legion-power-0.7.0-1-any.pkg.tar.zst \
+sudo pacman -U ./legion-power-0.7.1-1-any.pkg.tar.zst \
   ./legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst
 ```
 
@@ -130,7 +130,7 @@ legion-power status
 - Штатные драйверы остаются на месте. Приложение использует их рабочие атрибуты, сверяет шаги и права с модулем и дополняет недостающие поля. На ядрах 6.x встречаются пустые ячейки CPU. При нуле ниже разрешённого минимума приложение может использовать показание модуля, если обе стороны разрешают запись и сообщают одинаковые границы и шаг. Доступ «только чтение» сохраняется.
 - Режимы `0xff` и `0x00` проверяются по отдельности для описания параметра и его текущего значения. Если оба запроса возвращают ноль и адрес записи не подтверждён, допустимый ноль виден только для чтения. На проверенной прошивке LPCN62WW известен адрес для нулевого Boost.
 - Температурные пороги и лимиты меняются только в Custom с подключённым блоком питания. Кнопка максимальных оборотов остаётся доступной только на **82WM с LPCN62WW и Linux 7.0.x**. Для неё требуется отдельная команда прошивки. Автоматическое обнаружение тахометров работает независимо от этой кнопки.
-- [Границы проверки](https://github.com/DrSkyFly/LegionPower/blob/v0.7.0/docs/verification.md) включают виртуальные машины с ядрами Ubuntu, Fedora и Arch. Реакцию конкретного BIOS можно подтвердить на самом ноутбуке.
+- [Границы проверки](https://github.com/DrSkyFly/LegionPower/blob/v0.7.1/docs/verification.md) включают виртуальные машины с ядрами Ubuntu, Fedora и Arch. Реакцию конкретного BIOS можно подтвердить на самом ноутбуке.
 
 ## Что определяет совместимость
 
@@ -148,7 +148,7 @@ legion-power status
 
 * До Linux 6.17 в обычном основном дереве нет нужной пары драйверов. Дистрибутивы могут переносить их в более старые ветки. Проверьте [CONFIG_LENOVO_WMI_GAMEZONE](https://cateee.net/lkddb/web-lkddb/LENOVO_WMI_GAMEZONE.html) и [CONFIG_LENOVO_WMI_TUNING](https://cateee.net/lkddb/web-lkddb/LENOVO_WMI_TUNING.html).
 * **Linux 6.17–7.1** даёт [профили GameZone](https://docs.kernel.org/wmi/devices/lenovo-wmi-gamezone.html) и до [трёх основных лимитов CPU](https://docs.kernel.org/7.1/wmi/devices/lenovo-wmi-other.html).
-* **С Linux 7.2** основной [драйвер Other Mode](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1458-L1503) знает 18 имён, используемых в версии 0.7.0. Это до 15 параметров в ваттах, время Tau в секундах и два температурных порога в °C. Сюда входят APU SPL, IPL, четыре ступени совместной нагрузки, cTGP, оба Boost, AC Offset и BPL. Реальный список зависит от таблиц BIOS и проверки возможностей драйвером.
+* **С Linux 7.2** основной [драйвер Other Mode](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1458-L1503) знает 18 имён, используемых в версии 0.7.1. Это до 15 параметров в ваттах, время Tau в секундах и два температурных порога в °C. Сюда входят APU SPL, IPL, четыре ступени совместной нагрузки, cTGP, оба Boost, AC Offset и BPL. Реальный список зависит от таблиц BIOS и проверки возможностей драйвером.
 * В [коде обнаружения параметров](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1356-L1372) нулевой ответ может привести к пропуску атрибута. Если ядро уже опубликовало доступный параметр со значением 0, приложение его учитывает. На проверенном 82WM оба Boost настроены на 0 Вт. Для 82WM с LPCN62WW таблица дискретных значений cTGP и двух Boost задаёт шаг 5 Вт. На этой ревизии программа учитывает его и при ответе штатного драйвера 1 Вт. Для других ревизий используются их собственные границы и шаги.
 * Чтение корректных границ, шага и текущего значения обязательно для изменения параметра. Ошибка в одном поле не скрывает остальные. Отсутствующие параметры не добавляются из примеров. Реальная запись требует профиля Custom, сетевого питания и подтверждения от драйвера. Режим Extreme, управление напряжением, частотами и прямые записи EC в приложение не входят.
 

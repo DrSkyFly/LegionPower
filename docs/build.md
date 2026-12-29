@@ -7,7 +7,7 @@
 ## Исходники релиза
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/DrSkyFly/LegionPower.git
+git clone --branch v0.7.1 --depth 1 https://github.com/DrSkyFly/LegionPower.git
 cd LegionPower
 ```
 
@@ -28,10 +28,10 @@ sudo apt install git python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 pkexec kmod 
 (cd dist && sha256sum --check SHA256SUMS)
 ```
 
-Скрипт собирает два файла. Для обычной установки или обновления нужен `dist/legion-power_0.7.0_all.deb`.
+Скрипт собирает два файла. Для обычной установки или обновления нужен `dist/legion-power_0.7.1_all.deb`.
 
 ```sh
-sudo apt install ./dist/legion-power_0.7.0_all.deb
+sudo apt install ./dist/legion-power_0.7.1_all.deb
 legion-power status
 ```
 
@@ -45,7 +45,7 @@ legion-power status
 sudo dnf install git bash coreutils tar xz desktop-file-utils rpm-build
 ./tools/build-linux --rpm
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo dnf install ./dist/linux/legion-power-0.7.0-1.noarch.rpm
+sudo dnf install ./dist/linux/legion-power-0.7.1-1.noarch.rpm
 ```
 
 ## Arch Linux
@@ -56,14 +56,14 @@ sudo dnf install ./dist/linux/legion-power-0.7.0-1.noarch.rpm
 sudo pacman -S --needed base-devel git desktop-file-utils libarchive xz zstd
 ./tools/build-linux --arch
 (cd dist/linux && sha256sum --check SHA256SUMS)
-sudo pacman -U ./dist/linux/legion-power-0.7.0-1-any.pkg.tar.zst
+sudo pacman -U ./dist/linux/legion-power-0.7.1-1-any.pkg.tar.zst
 ```
 
 Сборка выполняется через `makepkg`. Зависимости приложения устанавливаются менеджером пакетов при установке готового файла.
 
 ## Переносимый архив
 
-Понадобятся Bash, GNU tar, coreutils, xz и `desktop-file-validate` из desktop-file-utils. Команда `./tools/build-linux` создаёт `dist/linux/legion-power-0.7.0.tar.xz`. Варианты с `--rpm` и `--arch` также создают архив.
+Понадобятся Bash, GNU tar, coreutils, xz и `desktop-file-validate` из desktop-file-utils. Команда `./tools/build-linux` создаёт `dist/linux/legion-power-0.7.1.tar.xz`. Варианты с `--rpm` и `--arch` также создают архив.
 
 Для просмотра прямо из исходников достаточно `./legion-power --lang ru status` или `./legion-power demo amd-8`. Для записи на ноутбук требуется установленный системный обработчик.
 

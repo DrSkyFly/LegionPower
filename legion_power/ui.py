@@ -98,13 +98,15 @@ def physical_names():
 
 
 class LimitRow(Gtk.Box):
-    def __init__(self, key, limit, enabled, changed, vendor=""):
+    def __init__(self, key, limit, enabled, changed, vendor="", order=""):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.add_css_class("power-row")
         self.key, self.limit = key, limit
         self.changed = changed
         self.syncing = False
         title, abbr, tip = client.label_for(key, vendor)
+        if order and limit.editable:
+            tip += "\n" + tr("Соседние лимиты меняются автоматически, чтобы сохранить порядок {0}.").format(order)
         measure = unit(key)
         source = "DKMS" if limit.source == "extra" else "Linux"
         tip += f"\n{source} · {limit.path.name}"
@@ -142,6 +144,7 @@ class LimitRow(Gtk.Box):
         self.spin.set_valign(Gtk.Align.CENTER)
         self.spin.set_numeric(True)
         self.spin.set_snap_to_ticks(True)
+        self.spin.set_tooltip_text(tip)
         self.spin.set_width_chars(3)
         self.spin.set_alignment(0.5)
         self.spin.set_value(limit.value)
@@ -169,7 +172,6 @@ class LimitRow(Gtk.Box):
         value = limit.low + round((widget.get_value() - limit.low) / limit.step) * limit.step
         if not limit.accepts(value):
             value = limit.value
-        self.set_value(value)
         self.changed(self.key, value)
 
 
@@ -479,10 +481,16 @@ class Window(Adw.ApplicationWindow):
         self.heading(title, model or " ")
         card = box(True)
         card.add_css_class("power-panel")
+        orders = {}
+        for stages in self.state.cpu_ladders():
+            if len(stages) > 1 and stages[0] in keys:
+                order = " ≤ ".join(client.label_for(k, self.state.vendor)[1] for k in stages)
+                orders.update(dict.fromkeys(stages, order))
         for index, key in enumerate(keys):
             if index:
                 card.append(Gtk.Separator())
-            item = LimitRow(key, self.state.limits[key], self.can_edit(), self.on_change, self.state.vendor)
+            item = LimitRow(key, self.state.limits[key], self.can_edit(), self.on_change,
+                            self.state.vendor, orders.get(key, ""))
             self.rows[key] = item
             card.append(item)
         self.body.append(card)
@@ -752,10 +760,18 @@ class Window(Adw.ApplicationWindow):
         self.sync()
 
     def on_change(self, key, value):
-        if value == self.state.limits[key].value:
-            self.changes.pop(key, None)
-        else:
-            self.changes[key] = value
+        try:
+            draft = client.edit_limit(self.state, self.changes, key, value)
+        except PowerError as exc:
+            self.rows[key].set_value(self.changes.get(key, self.state.limits[key].value))
+            self.message(str(exc), True)
+            return
+        # Always resync the active control (step rounding or a fixed neighbour).
+        # Leave unrelated numeric fields alone while the user is typing.
+        for k in self.rows:
+            if k == key or self.changes.get(k) != draft.get(k):
+                self.rows[k].set_value(draft.get(k, self.state.limits[k].value))
+        self.changes = draft
         self.sync()
 
     def on_mode(self, widget, key):

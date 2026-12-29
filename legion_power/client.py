@@ -1,6 +1,7 @@
 """User-side communication and per-machine Custom snapshots."""
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import json
 import os
 from pathlib import Path
@@ -116,6 +117,54 @@ def report(state: State, release: str) -> dict:
             "can_load": state.can_load, "can_load_other": state.can_load_other,
             "can_load_extra": state.can_load_extra, "extra": state.extra,
             "extra_version": state.extra_version or None, "limits": data["limits"]}
+
+
+def _stage_grids(state: State, stages: tuple[str, ...]) -> dict[str, range]:
+    """Keep the steps that fit between the other stages, including fixed ones."""
+    grids = {}
+    minimum = 0
+    for k in stages:
+        item = state.limits[k]
+        grid = (range(item.low, item.high + 1, item.step) if item.editable
+                else range(item.value, item.value + 1))
+        grid = grid[bisect_left(grid, minimum):]
+        if not grid:
+            raise PowerError(tr("Диапазоны лимитов CPU несовместимы."))
+        grids[k] = grid
+        minimum = grid[0]
+    maximum = grids[stages[-1]][-1]
+    for k in reversed(stages[:-1]):
+        grid = grids[k]
+        grids[k] = grid[:bisect_right(grid, maximum)]
+        maximum = grids[k][-1]
+    return grids
+
+
+def edit_limit(state: State, changes: dict[str, int], key: str, value: int) -> dict[str, int]:
+    """Preview one manual edit. Explicit requests and presets stay strict."""
+    limit = state.limits[key]
+    if not limit.editable or not limit.accepts(value):
+        return changes.copy()
+    draft = changes | {key: value}
+    for stages in state.cpu_ladders():
+        if key not in stages or len(stages) < 2:
+            continue
+        grids = _stage_grids(state, stages)
+
+        # Keep the user's choice wherever possible, then move only the
+        # neighbours it crosses, rounding outwards on each firmware grid.
+        pivot = stages.index(key)
+        for k, grid in grids.items():
+            current = draft.get(k, state.limits[k].value)
+            draft[k] = max(grid[0], min(current, grid[-1]))
+        ceiling = floor = draft[key]
+        for k in reversed(stages[:pivot]):
+            grid = grids[k]
+            draft[k] = ceiling = min(draft[k], grid[bisect_right(grid, ceiling) - 1])
+        for k in stages[pivot + 1:]:
+            grid = grids[k]
+            draft[k] = floor = max(draft[k], grid[bisect_left(grid, floor)])
+    return {k: n for k, n in draft.items() if n != state.limits[k].value}
 
 
 def copy_profile(state: State, mode: str, changes: dict[str, int]) -> dict[str, int]:
