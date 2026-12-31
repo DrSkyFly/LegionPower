@@ -24,14 +24,30 @@ Select **EN / RU** at the top left. The default uses the system language, fallin
 
 1. The **Power** tab shows the available profiles. Clicking a profile activates it immediately. Performance and Custom require AC power. Firmware may reset Custom values during a switch. Save your preset first.
 2. In Custom, use the sliders, step buttons or numeric fields. Hover over a label for its source, range and step. **Apply** writes the pending changes and checks the result. **Revert** discards edits in the window.
-3. **Ctrl+S** saves a local preset. The top right menu previews your preset, the values before the last change, the original limits or factory defaults. Review the preview before applying.
+3. Click **Save** or press `Ctrl+S` to create a preset. The top right menu previews the values before the last change, the original limits or factory defaults. Review them before clicking **Apply**.
 4. **Ctrl+R** refreshes the readings and can discard pending edits. External changes such as Fn+Q can invalidate the current draft. The app blocks writes from a stale view.
 
 The Custom editor links the CPU limits. Starting at **60 / 60 / 70 W**, raising the sustained limit to 65 W gives **65 / 65 / 70 W**. Raising it to 90 W brings all three limits to 90 W. Lowering the peak limit to 80 W then brings the other two down to 80 W.
 
-Sliders and numeric fields respect each stage's step size and any read-only limits. CPU limits for combined CPU and GPU load form a separate group. Changes stay in the editor until you click **Apply**. On the command line, specify each change explicitly.
+Sliders and numeric fields respect each stage's step size and any read-only limits. CPU limits for combined CPU and GPU load form a separate group. Manual edits stay in the editor until you click **Apply**. On the command line, specify each change explicitly.
 
 Standard profiles are read only. The app distinguishes firmware presets from limits reported by a running driver. On battery or under load, actual limits and measured consumption may differ from both.
+
+## My presets
+
+1. Connect AC power and select **Custom**. Adjust the limits or keep the current values. Click **Save** or press `Ctrl+S` and enter a name such as “Work”. The app saves all editable values, including thermal thresholds. Saving leaves the laptop's actual limits unchanged.
+2. Create another preset such as “Gaming”. **Click a preset name** to apply and verify its limits immediately. Fan mode stays independent. If you have unsaved edits, you can save them first, discard them or cancel the switch.
+3. A check mark identifies a preset that matches the laptop's current limits. Hover over the name to see its values. Click the arrow beside it and choose **Open in editor** to preview or edit the preset without applying it. Choose **Update from editor…** to replace its saved values. This menu also lets you rename or delete a preset.
+
+The app stores presets by laptop model in `~/.config/legion-power/presets.json` and respects `XDG_CONFIG_HOME`. If you have a legacy `saved.json`, open **My preset** from the top right menu and press `Ctrl+S` to add it to the quick switches. If a BIOS or driver update changes the available limits, review the current values in the editor and update the preset.
+
+Run these commands as a regular user. The `preset save` command reads the laptop's current limits. Use `--dry-run` to check a switch before applying it. Remove the flag to apply.
+
+```sh
+legion-power preset save "Work"
+legion-power preset list
+legion-power preset apply "Work" --dry-run
+```
 
 ## Start from a factory profile
 
@@ -91,7 +107,7 @@ legion-power defaults --dry-run
 
 Press **Ctrl+C** to stop watching. JSON uses `null` for unavailable numeric readings. The example values are specific to one machine. Remove `--dry-run` only if you intend to change the laptop. The profile IDs are `low-power`, `balanced`, `performance` and `custom`. Switching profiles and applying limits are separate operations.
 
-When leaving an editable Custom profile or writing its limits, the app keeps `initial.json` and `previous.json` in its configuration directory. The named preset is `saved.json`. The helper validates the hardware, power source, profile, limits and steps again before writing. If a change fails, it attempts to restore its own writes in reverse order. A profile change or loss of AC power can interrupt this. Refresh and verify each value before restoring a preset.
+When leaving an editable Custom profile or writing its limits, the app keeps `initial.json` and `previous.json` in its configuration directory. The helper validates the hardware, power source, profile, limits and steps again before writing. If a change fails, it attempts to restore its own writes in reverse order. A profile change or loss of AC power can interrupt this. Refresh and verify each value before restoring a preset.
 
 ## Authorization and drivers
 
@@ -103,27 +119,27 @@ Launch the GUI as a regular user. The system package installs a privileged helpe
 
 Check `uname -r` and run `./tools/check-compat` from the portable archive. Discovery requires a recognized Legion family in DMI and firmware that exposes GameZone, Other Mode and CAP01. The stock GameZone driver handles profiles. The GPU power controls use Lenovo's NVIDIA interface.
 
-Download both packages for your distribution and `SHA256SUMS` from the [0.7.1 release](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1). In that directory run `sha256sum --check --ignore-missing SHA256SUMS` and confirm that **both** packages appear with `OK`.
+Download both packages for your distribution and `SHA256SUMS` from the [0.8.0 release](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.8.0). In that directory run `sha256sum --check --ignore-missing SHA256SUMS` and confirm that **both** packages appear with `OK`.
 
 **Ubuntu, Mint, Debian**
 
 ```sh
 sudo apt install dkms build-essential "linux-headers-$(uname -r)" \
-  ./legion-power_0.7.1_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
+  ./legion-power_0.8.0_all.deb ./legion-power-extra-dkms_0.5.0_all.deb
 ```
 
 **Fedora**
 
 ```sh
 sudo dnf install dkms "kernel-devel-$(uname -r)" \
-  ./legion-power-0.7.1-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
+  ./legion-power-0.8.0-1.noarch.rpm ./legion-power-extra-dkms-0.5.0-1.noarch.rpm
 ```
 
 **Arch Linux**
 
 ```sh
 sudo pacman -S --needed dkms linux-headers
-sudo pacman -U ./legion-power-0.7.1-1-any.pkg.tar.zst \
+sudo pacman -U ./legion-power-0.8.0-1-any.pkg.tar.zst \
   ./legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst
 ```
 

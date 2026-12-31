@@ -14,6 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from . import client, dashboard, i18n
 from .cli import defaults
 from .i18n import tr
+from .preset_ui import PresetBar
 from .core import (CPU, CROSS, GPU, MODES, NEED_AC, STANDARD, THERMAL, Hardware, PowerError,
                    optional, plan_limits, unit)
 
@@ -52,6 +53,9 @@ STYLE = b"""
 .power-model { font-size: 0.94em; }
 .power-apply { padding-left: 20px; padding-right: 20px; }
 .power-preset { margin-top: 4px; }
+.preset-buttons > flowboxchild { padding: 0; }
+.preset-active { background: alpha(var(--accent-bg-color),0.17); color: var(--accent-color);
+                 box-shadow: inset 0 0 0 1px var(--accent-bg-color); border-radius: 9px; }
 .power-fans-on { color: var(--accent-color); background: alpha(var(--accent-bg-color),0.17);
                  box-shadow: inset 0 0 0 1px var(--accent-bg-color); }
 .power-menu { padding: 6px; }
@@ -185,6 +189,8 @@ class Window(Adw.ApplicationWindow):
         self.draft = None
         self.queued_action = None
         self.base_mode = "balanced"
+        self.named = None
+        self.last_preset = None
         self.preset_choice = self.copy_button = None
         self.readings = {}
         self.metrics = {}
@@ -309,10 +315,12 @@ class Window(Adw.ApplicationWindow):
             self.apply.set_sensitive(False)
 
     def show_page(self, name):
-        if not self.busy:
+        if not self.busy and not self.queued_action and not self.get_visible_dialog():
             self.stack.set_visible_child_name(name)
 
     def reload_page(self):
+        if self.get_visible_dialog():
+            return
         if self.monitor.active:
             self.monitor.poll()
         else:
@@ -339,7 +347,7 @@ class Window(Adw.ApplicationWindow):
         return False
 
     def toast(self, text):
-        self.overlay.add_toast(Adw.Toast(title=text, timeout=4))
+        self.overlay.add_toast(Adw.Toast(title=text, timeout=4, use_markup=False))
 
     def message(self, text, error=False):
         self.status.set_label(text)
@@ -361,7 +369,8 @@ class Window(Adw.ApplicationWindow):
     def watch(self):
         if self.closed:
             return False
-        if self.is_active() and not self.monitor.active and not self.busy and not self.reading and not self.stale:
+        if (self.is_active() and not self.monitor.active and not self.busy and not self.reading
+                and not self.stale and not self.get_visible_dialog()):
             self.fetch(automatic=True)
         return True
 
@@ -416,6 +425,8 @@ class Window(Adw.ApplicationWindow):
                         self.message(tr("Показания изменились. Повторите действие."), True)
                     else:
                         self.sync_fans()
+                        if self.named:
+                            self.named.sync_file()
                     return
                 if self.changes:
                     self.reflect_profile()
@@ -627,6 +638,7 @@ class Window(Adw.ApplicationWindow):
         self.modes.clear()
         self.rows.clear()
         self.metrics.clear()
+        self.named = None
         self.preset_choice = self.copy_button = None
         self.cards = []
         identity = [state.product or state.model, state.vendor]
@@ -691,6 +703,10 @@ class Window(Adw.ApplicationWindow):
             if "custom" not in state.choices:
                 self.note(tr("Драйвер не предлагает профиль Custom."))
         elif state.device and state.mode == "custom" and "custom" in state.choices:
+            if not state.simulated and state.values() and state.model:
+                self.named = PresetBar(self)
+                self.named.set_sensitive(self.can_edit())
+                self.body.append(self.named)
             self.build_presets()
             if state.ac is not True:
                 self.note(tr("Подключите блок питания, чтобы менять лимиты в Custom."))
@@ -720,10 +736,13 @@ class Window(Adw.ApplicationWindow):
             item.get_child().set_xalign(0)
             item.set_sensitive(enabled)
             actions.append(item)
-        entry(tr("Сохранить набор  ·  Ctrl+S"), self.save_custom)
+        entry(tr("Сохранить пресет  ·  Ctrl+S"), self.save_custom,
+              bool(self.named and self.named.save_button.get_sensitive()))
         for key, text in (("saved", tr("Мой набор")), ("previous", tr("До последнего изменения")),
                           ("initial", tr("Исходные лимиты"))):
             path = client.snapshot_path(key)
+            if key == "saved" and not path.is_file():
+                continue
             entry(text, lambda p=path: self.preview(p), path.is_file())
         actions.append(Gtk.Separator())
         entry(tr("Заводские лимиты"), lambda: self.preview(None))
@@ -733,14 +752,8 @@ class Window(Adw.ApplicationWindow):
         return bool(self.state and self.state.editing and not self.stale)
 
     def save_custom(self):
-        if self.monitor.active or self.busy or not self.can_edit() or self.state.simulated:
-            return
-        try:
-            client.save(client.snapshot_path("saved"), self.state, self.changes)
-            self.build_menu()
-            self.toast(tr("Набор сохранён на этом ноутбуке"))
-        except (OSError, PowerError) as exc:
-            self.message(str(exc), True)
+        if self.named and not self.get_visible_dialog():
+            self.named.new()
 
     def preview(self, path):
         if self.busy or not self.can_edit() or self.state.simulated:
@@ -879,11 +892,11 @@ class Window(Adw.ApplicationWindow):
         if self.can_edit() and self.changes:
             self.write("limits", self.changes.copy())
 
-    def write(self, op, data):
-        if self.monitor.active or self.busy or self.stale:
+    def write(self, op, data, *, quick=False):
+        if self.monitor.active or self.busy or self.stale or self.queued_action:
             return
         if self.reading:
-            if op in ("profile", "fan") and not self.queued_action:
+            if op in ("profile", "fan") or quick:
                 self.queued_action = op, data
                 self.body.set_sensitive(False)
                 self.fan_button.set_sensitive(False)

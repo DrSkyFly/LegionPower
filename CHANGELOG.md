@@ -1,5 +1,12 @@
 # Изменения · Changelog
 
+## [0.8.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.8.0)
+
+- В Custom можно сохранять несколько пресетов через **Сохранить** или `Ctrl+S`. Нажатие на имя сразу применяет лимиты. Стрелка рядом открывает редактор и команды обновления, переименования и удаления.
+- Перед переключением приложение предлагает сохранить правки. Ручные изменения и копирование из BIOS по-прежнему требуют **Применить**. Добавлены команды `preset list`, `preset save` и `preset apply` с поддержкой `--dry-run` при применении. Модуль DKMS остаётся на версии 0.5.0.
+- Save multiple Custom presets with **Save** or `Ctrl+S`. Click a name to apply its limits immediately. The arrow opens a menu to preview, update, rename or delete the preset.
+- The app offers to save pending edits before switching. Manual changes and values copied from the BIOS still require **Apply**. The CLI adds `preset list`, `preset save` and `preset apply`, with `--dry-run` for the apply command. The DKMS module stays at 0.5.0.
+
 ## [0.7.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1)
 
 - В Custom связанные лимиты CPU теперь подстраиваются при перемещении ползунка или вводе числа. При повышении длительного лимита растут только те ступени, которые оказались ниже него. При снижении пикового лимита действует обратное правило. Запись по-прежнему требует нажатия «Применить».

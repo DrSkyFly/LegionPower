@@ -40,7 +40,7 @@ if [[ ${1:-} == --upgrade ]]; then
     fi
 fi
 echo "Установка Legion Power и модуля DKMS. Автозагрузка GameZone останется без изменений."
-/usr/bin/sudo /usr/bin/dpkg -i dist/legion-power_0.7.1_all.deb dist/legion-power-extra-dkms_0.5.0_all.deb
+/usr/bin/sudo /usr/bin/dpkg -i dist/legion-power_0.8.0_all.deb dist/legion-power-extra-dkms_0.5.0_all.deb
 if [[ ${1:-} == --upgrade ]]; then
     /usr/bin/legion-power auth-check
     /usr/bin/legion-power driver

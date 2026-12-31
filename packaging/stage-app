@@ -7,7 +7,7 @@ dest="${1:?Pass an empty package staging directory}"
 umask 022
 id=local.legionpower.LegionPower
 install -Dm755 legion-power "$dest/usr/bin/legion-power"
-for source in legion_power/{__init__,core,client,cli,demo,ui,monitor,dashboard,i18n,translations}.py; do
+for source in legion_power/{__init__,core,client,cli,demo,ui,presets,preset_ui,monitor,dashboard,i18n,translations}.py; do
     install -Dm644 "$source" "$dest/usr/lib/legion-power/$source"
 done
 chmod 755 "$dest/usr/lib/legion-power/legion_power/core.py"

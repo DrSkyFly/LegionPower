@@ -13,7 +13,7 @@ name="legion-power-$(awk '/^Version: / {print $2}' packaging/app.control)"
 tmp="$(mktemp -d /tmp/legion-power.XXXXXXXX)"
 out="$PWD/dist/linux"
 mkdir -p "$out" "$tmp/$name"
-for file in LICENSE legion-power legion_power/{__init__,core,client,cli,demo,ui,monitor,dashboard,i18n,translations}.py tools/check-compat \
+for file in LICENSE legion-power legion_power/{__init__,core,client,cli,demo,ui,presets,preset_ui,monitor,dashboard,i18n,translations}.py tools/check-compat \
             packaging/stage-app packaging/local.legionpower.policy \
             packaging/local.legionpower.LegionPower.{svg,desktop}; do
     mode=644

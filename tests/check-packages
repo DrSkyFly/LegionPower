@@ -10,8 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 LINUX = DIST / "linux"
-NAME = "legion-power-0.7.1"
-DEB = DIST / "legion-power_0.7.1_all.deb"
+NAME = "legion-power-0.8.0"
+DEB = DIST / "legion-power_0.8.0_all.deb"
 DKMS = DIST / "legion-power-extra-dkms_0.5.0_all.deb"
 DRIVER_RPM = LINUX / "legion-power-extra-dkms-0.5.0-1.noarch.rpm"
 DRIVER_ARCH = LINUX / "legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst"
@@ -87,7 +87,7 @@ def verify(tmp):
     print("dkms: sources, marker, permissions and package hooks verified for DEB, RPM and Arch")
     run(ROOT / "packaging/stage-app", tmp / "ref")
     reference = payload(tmp / "ref")
-    assert len(reference) == 15
+    assert len(reference) == 17
     license_text = (ROOT / "LICENSE").read_bytes()
     assert reference["usr/share/licenses/legion-power/LICENSE"][1] == license_text
     assert (tmp / "dkms/usr/share/doc/legion-power-extra-dkms/copyright").read_bytes() == license_text
@@ -111,7 +111,8 @@ def verify(tmp):
                 "packaging/local.legionpower.LegionPower.desktop",
                 "packaging/local.legionpower.policy"}
     expected.update(f"legion_power/{part}.py" for part in ("__init__", "client", "core", "ui",
-                                                         "cli", "demo", "monitor", "dashboard", "i18n", "translations"))
+                                                         "cli", "demo", "presets", "preset_ui", "monitor",
+                                                         "dashboard", "i18n", "translations"))
     assert set((tmp / "portable").iterdir()) == {base}
     assert {p.relative_to(base).as_posix() for p in base.rglob("*") if not p.is_dir()} == expected
     for relative in expected:
@@ -121,6 +122,7 @@ def verify(tmp):
     assert os.access(base / "tools/check-compat", os.X_OK)
     assert b"status" in run(base / "legion-power", "--help", cwd=tmp)
     assert b"monitor" in run(base / "legion-power", "--help", cwd=tmp)
+    assert b"apply" in run(base / "legion-power", "preset", "--help", cwd=tmp)
     for code, text in (("ru", "Длительный"), ("en", "Sustained")):
         assert text in run(base / "legion-power", "--lang", code, "demo", "amd-8", "--text", cwd=tmp).decode()
     reading = json.loads(run(base / "legion-power", "monitor", "--json", cwd=tmp))

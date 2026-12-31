@@ -287,12 +287,15 @@ def snapshot(state: State, values: dict[str, int] | None = None) -> dict:
 
 
 def save(path: Path, state: State, values=None) -> None:
-    payload = snapshot(state, values)
+    write_config(path, json.dumps(snapshot(state, values), indent=2) + "\n")
+
+
+def write_config(path: Path, text: str) -> None:
+    """Replace a private user file only after its complete contents are on disk."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as out:
         try:
-            json.dump(payload, out, indent=2)
-            out.write("\n")
+            out.write(text)
             out.flush()
             os.fsync(out.fileno())
             os.replace(out.name, path)

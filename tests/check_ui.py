@@ -12,10 +12,10 @@ from unittest.mock import patch
 import gi
 gi.require_version("GdkX11", "4.0")
 from gi.repository import GdkX11
-from legion_power import client, demo, i18n, monitor
+from legion_power import client, demo, i18n, monitor, presets
 from legion_power.core import ATTRS, Hardware, execute
 from legion_power.dashboard import Dashboard, SERIES
-from legion_power.ui import Adw, GLib, Gio, Window, load_style
+from legion_power.ui import Adw, GLib, Gio, Gtk, Window, load_style
 from tests.hardware_fixture import Rig, put
 
 OUT = Path("build/ui")
@@ -38,6 +38,149 @@ def pump(seconds=0.1, condition=lambda: True):
 
 def wait(win):
     pump(0.27, lambda: not win.busy and not win.reading)
+
+
+def widgets(parent):
+    child = parent.get_first_child()
+    while child:
+        yield child
+        yield from widgets(child)
+        child = child.get_next_sibling()
+
+
+def respond(win, response, text=None):
+    pump(.1, lambda: win.get_visible_dialog() is not None)
+    dialog = win.get_visible_dialog()
+    if text is not None:
+        field = dialog.get_extra_child().get_first_child()
+        assert isinstance(field, Gtk.Entry)
+        field.set_text(text)
+    assert dialog.get_response_enabled(response)
+    label = dialog.get_response_label(response)
+    button, = (w for w in widgets(dialog) if isinstance(w, Gtk.Button) and w.get_label() == label)
+    button.emit("clicked")
+    pump(.32, lambda: win.get_visible_dialog() != dialog)
+
+
+def check_named_presets(app):
+    rig = Rig()
+    put(rig.extra / "fan_full_speed", 0)
+    initial = rig.state()
+    sent = []
+
+    def send(payload):
+        sent.append(payload)
+        execute(rig, payload)
+
+    def click(name):
+        win.named.buttons[name].emit("clicked")
+
+    def menu(name, index):
+        control = win.named.buttons[name]
+        options = [w for w in widgets(control.get_popover().get_child()) if isinstance(w, Gtk.Button)]
+        options[index].emit("clicked")
+
+    win = Window(app, rig, send)
+    win.present()
+    wait(win)
+    assert not win.named.buttons and not win.named.flow.get_visible()
+    win.named.save_button.emit("clicked")
+    assert not win.get_visible_dialog().get_response_enabled("accept")
+    respond(win, "accept", "Работа")
+    assert win.named.buttons["Работа"].has_css_class("preset-active")
+    win.rows["spl"].spin.set_value(85)
+    win.rows["ctgp"].spin.set_value(95)
+    draft = win.changes.copy()
+    win.activate_action("win.store", None)
+    dialog = win.get_visible_dialog()
+    dialog.get_extra_child().get_first_child().set_text("  работа ")
+    assert not dialog.get_response_enabled("accept")
+    respond(win, "accept", "Игра")
+    assert not win.named.buttons["Игра"].has_css_class("preset-active")
+    assert win.changes == draft and rig.state() == initial and not sent
+    win.discard()
+    win.language_action.activate(GLib.Variant("s", "en"))
+    assert win.named.save_button.get_child().get_label() == "Save"
+    assert list(win.named.buttons) == ["Работа", "Игра"]
+    assert "Apply now" in win.named.buttons["Игра"].get_tooltip_text()
+    win.fetch(automatic=True)
+    click("Игра")
+    wait(win)
+    assert len(sent) == 1 and sent[0]["data"] == draft
+    assert rig.state().values() == initial.values() | draft and not win.changes
+    assert win.named.buttons["Игра"].has_css_class("preset-active")
+    click("Игра")
+    assert len(sent) == 1
+    menu("Работа", 0)
+    assert win.apply.get_sensitive() and len(sent) == 1
+    win.discard()
+    win.rows["ctgp"].spin.set_value(90)
+    click("Работа")
+    respond(win, "cancel")
+    assert win.changes == {"ctgp": 90} and len(sent) == 1
+    click("Работа")
+    respond(win, "accept")
+    respond(win, "accept", "Тест")
+    wait(win)
+    assert rig.state() == initial and not win.changes and len(sent) == 2
+    assert presets.find(win.state, "Тест").limits["ctgp"] == 90
+    menu("Тест", 2)
+    respond(win, "accept", "Тест & <GPU>")
+    win.rows["spl"].spin.set_value(55)
+    menu("Тест & <GPU>", 1)
+    respond(win, "accept")
+    assert presets.find(win.state, "Тест & <GPU>").limits == initial.values() | {"spl": 55}
+    menu("Тест & <GPU>", 3)
+    respond(win, "cancel")
+    assert "Тест & <GPU>" in win.named.buttons
+    menu("Тест & <GPU>", 3)
+    respond(win, "accept")
+    assert "Тест & <GPU>" not in win.named.buttons and len(sent) == 2
+    win.sender = lambda _: (_ for _ in ()).throw(RuntimeError("Simulated cancellation"))
+    click("Игра")
+    respond(win, "discard")
+    wait(win)
+    assert win.changes == {"spl": 55} and rig.state() == initial
+    assert win.named.buttons["Работа"].has_css_class("preset-active")
+    win.sender = send
+    click("Игра")
+    respond(win, "discard")
+    wait(win)
+    assert not win.changes and len(sent) == 3 and win.state.fan_full_speed is False
+    win.close()
+    pump()
+    win = Window(app, rig, send)
+    win.set_default_size(638, 730)
+    win.present()
+    wait(win)
+    assert win.named.buttons["Игра"].has_css_class("preset-active") and len(sent) == 3
+    # A CLI save updates the buttons on the next poll without discarding edits.
+    win.rows["ctgp"].spin.set_value(100)
+    external = presets.save(win.state, "CLI", {"ctgp": 105})
+    win.fetch(automatic=True)
+    wait(win)
+    assert "CLI" in win.named.buttons and win.changes == {"ctgp": 100}
+    presets.delete(external)
+    click("CLI")
+    assert "CLI" not in win.named.buttons and len(sent) == 3
+    assert win.changes == {"ctgp": 100} and not win.get_visible_dialog()
+    win.discard()
+    for i in range(8):
+        presets.save(win.state, f"{i} " + "Ш" * 36)
+    win.fetch(automatic=True)
+    wait(win)
+    assert win.named.get_height() >= 68
+    assert win.scroll.get_hadjustment().get_upper() <= win.scroll.get_hadjustment().get_page_size() + 1
+    put(rig.adapter / "online", 0)
+    win.fetch(automatic=True)
+    wait(win)
+    assert not win.named.get_sensitive()
+    click("Работа")
+    assert len(sent) == 3 and not win.busy
+    win.close()
+    pump()
+    rig.close()
+    i18n.select("ru")
 
 
 def capture(win, name):
@@ -480,6 +623,8 @@ def check():
     app = Adw.Application(application_id="org.example.LegionPowerTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register(None)
     load_style()
+    with tempfile.TemporaryDirectory() as config, patch.dict(os.environ, XDG_CONFIG_HOME=config):
+        check_named_presets(app)
     check_universal_controls(app)
     check_custom_controls(app)
     rig = Rig()
@@ -553,7 +698,8 @@ def check():
     check_monitor_tabs(win, fan)
     assert not sent and not rig.writes and win.changes == {"spl": 59, "ctgp": 75}
     assert win.apply.get_sensitive()
-    win.save_custom()
+    # Earlier versions kept a single named snapshot. It remains readable.
+    client.save(client.snapshot_path("saved"), win.state, win.changes)
     win.reset.emit("clicked")
     assert not win.changes and not sent
     win.preview(client.snapshot_path("saved"))

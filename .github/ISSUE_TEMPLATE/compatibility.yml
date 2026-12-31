@@ -13,7 +13,7 @@ body:
     id: system
     attributes:
       label: Дистрибутив, ядро, приложение и модуль / Distribution, kernel, app and module
-      placeholder: Fedora 45, 7.2.11, Legion Power 0.7.1, DKMS 0.5.0
+      placeholder: Fedora 45, 7.2.11, Legion Power 0.8.0, DKMS 0.5.0
     validations:
       required: true
   - type: textarea

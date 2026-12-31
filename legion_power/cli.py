@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import __version__, client, i18n
+from . import __version__, client, i18n, presets
 from .i18n import tr
 from .core import Hardware, INTEL_NAMES, MODES, PowerError
 from .demo import Demo, SAMPLES, from_report, sample
@@ -61,6 +61,14 @@ def parser() -> argparse.ArgumentParser:
     fan.add_argument("--dry-run", action="store_true", help=tr("только проверить, без записи"))
     cmds.add_parser("probe", help=tr("снизить SPL/PL1 на шаг, проверить и вернуть исходное значение"))
     cmds.add_parser("save", help=tr("сохранить Custom в JSON")).add_argument("file", type=Path)
+    named = cmds.add_parser("preset", help=tr("мои пресеты Custom"))
+    actions = named.add_subparsers(dest="action", required=True)
+    actions.add_parser("list", help=tr("показать сохранённые пресеты"))
+    create = actions.add_parser("save", help=tr("сохранить текущие лимиты под новым именем"))
+    apply = actions.add_parser("apply", help=tr("применить сохранённый пресет"))
+    for action in (create, apply):
+        action.add_argument("name", metavar=tr("НАЗВАНИЕ"))
+    apply.add_argument("--dry-run", action="store_true", help=tr("только проверить, без записи"))
     for name in ("profile", "set", "restore", "defaults"):
         sub = cmds.add_parser(name, help={"profile": tr("переключить профиль Lenovo"),
                                         "set": tr("задать мощность (Вт), порог CPU/GPU (°C) или Tau (с)"),
@@ -134,7 +142,27 @@ def run(args) -> int:
         client.save(args.file, state)
         print(tr("Настройки сохранены в {0}").format(args.file))
         return 0
-    if args.cmd == "driver":
+    if args.cmd == "preset":
+        if os.geteuid() == 0:
+            raise PowerError(tr("Запускайте команды пресетов от обычного пользователя."))
+        if args.action == "list":
+            items = presets.available(state)
+            if not items:
+                print(tr("Нет сохранённых пресетов."))
+            for item in items:
+                active = state.mode == "custom" and state.values() == item.limits
+                print("*" if active else " ", item.name)
+            return 0
+        if args.action == "save":
+            item = presets.save(state, args.name)
+            print(tr("Пресет «{0}» сохранён.").format(item.name))
+            return 0
+        data = presets.find(state, args.name).plan(state)
+        if not data:
+            print(tr("Значения уже установлены."))
+            return 0
+        payload = client.request(state, "limits", data)
+    elif args.cmd == "driver":
         if not state.can_connect():
             if not state.device:
                 raise PowerError(tr("Нет видимого устройства GameZone для подключения."))

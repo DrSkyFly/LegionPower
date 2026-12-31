@@ -1,6 +1,6 @@
 # Legion Power
 
-[English](README.en.md) · **Русский** · [Скачать 0.7.1](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.7.1) · [Руководство](docs/guide.md) · [Сборка](docs/build.md)
+[English](README.en.md) · **Русский** · [Скачать 0.8.0](https://github.com/DrSkyFly/LegionPower/releases/tag/v0.8.0) · [Руководство](docs/guide.md) · [Сборка](docs/build.md)
 
 [![Проверки](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml/badge.svg)](https://github.com/DrSkyFly/LegionPower/actions/workflows/check.yml)
 
@@ -12,7 +12,7 @@
 
 Снимки сделаны на Legion R9000P ARX8 с Ryzen 9 7945HX и GeForce RTX 4060. Нажмите на изображение, чтобы открыть его в полном размере. Параметры на снимках относятся к этому ноутбуку.
 
-**В версии 0.7.1** ползунки CPU в Custom связаны. Если поднять длительный лимит выше кратковременного или пикового, они поднимутся следом. Изменения вступят в силу после нажатия **Применить**. Для обновления с 0.7.0 достаточно установить новое приложение.
+**В версии 0.8.0** можно [сохранить несколько пресетов Custom](docs/guide.md#мои-пресеты) и переключаться между ними одним нажатием. Для перехода с 0.7.x достаточно обновить приложение. Модуль DKMS остаётся на версии 0.5.0.
 
 **Модуль DKMS 0.5.0** подходит для проверки Legion Gen 8–10 на AMD и Intel. Он использует логику [драйвера Linux 7.2](https://github.com/torvalds/linux/blob/v7.2/drivers/platform/x86/lenovo/wmi-other.c#L1326-L1377) и определяет доступные лимиты, шаги и температурные пороги по таблицам BIOS. Список настроек у каждого ноутбука свой.
 
@@ -20,14 +20,14 @@
 
 Выберите строку своей системы. Для начала можно установить только приложение. Если штатных функций ядра недостаточно, скачайте также модуль DKMS из той же строки. Оба файла устанавливаются [по инструкции для вашей системы](docs/compatibility.md#установка-dkms).
 
-| Система | Приложение 0.7.1 | Модуль DKMS 0.5.0 |
+| Система | Приложение 0.8.0 | Модуль DKMS 0.5.0 |
 |---|---|---|
-| Ubuntu, Mint, Debian | [Приложение DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power_0.7.1_all.deb) | [Модуль DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-extra-dkms_0.5.0_all.deb) |
-| Fedora | [Приложение RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-0.7.1-1.noarch.rpm) | [Модуль RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |
-| Arch Linux | [Приложение pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-0.7.1-1-any.pkg.tar.zst) | [Модуль pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst) |
-| Без установки | [Архив с диагностикой](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/legion-power-0.7.1.tar.xz) | — |
+| Ubuntu, Mint, Debian | [Приложение DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power_0.8.0_all.deb) | [Модуль DEB](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power-extra-dkms_0.5.0_all.deb) |
+| Fedora | [Приложение RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power-0.8.0-1.noarch.rpm) | [Модуль RPM](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power-extra-dkms-0.5.0-1.noarch.rpm) |
+| Arch Linux | [Приложение pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power-0.8.0-1-any.pkg.tar.zst) | [Модуль pacman](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power-extra-dkms-0.5.0-1-any.pkg.tar.zst) |
+| Без установки | [Архив с диагностикой](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/legion-power-0.8.0.tar.xz) | — |
 
-Проверьте загруженный файл по [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.7.1/SHA256SUMS). Если скачаны только нужные пакеты и список сумм, выполните `sha256sum --check --ignore-missing SHA256SUMS`. Убедитесь, что напротив выбранного файла есть отметка `OK`.
+Проверьте загруженный файл по [SHA256SUMS](https://github.com/DrSkyFly/LegionPower/releases/download/v0.8.0/SHA256SUMS). Если скачаны только нужные пакеты и список сумм, выполните `sha256sum --check --ignore-missing SHA256SUMS`. Убедитесь, что напротив выбранного файла есть отметка `OK`.
 
 После установки откройте **Legion Power** через меню приложений или запустите `legion-power` от обычного пользователя. В верхнем левом углу можно выбрать **Русский**, **English** или язык системы.
 
@@ -38,8 +38,8 @@
 Из распакованного архива можно проверить доступные функции без прав администратора и без записи в прошивку.
 
 ```sh
-tar -xf legion-power-0.7.1.tar.xz
-cd legion-power-0.7.1
+tar -xf legion-power-0.8.0.tar.xz
+cd legion-power-0.8.0
 ./tools/check-compat
 ./legion-power status
 ./legion-power monitor
@@ -53,8 +53,8 @@ cd legion-power-0.7.1
 
 ## Первый запуск
 
-1. Вкладка **Питание** показывает доступные профили. Выбор профиля действует сразу. Если вы уже настроили Custom, сохраните набор через меню или `Ctrl+S` перед переключением.
-2. Для изменения лимитов подключите блок питания и выберите **Custom**. Отредактируйте значения, проверьте их и нажмите **Применить**.
+1. На вкладке **Питание** выберите профиль. Он включится сразу. Перед выходом из Custom можно сохранить текущие лимиты через **Сохранить** или `Ctrl+S`.
+2. Для настройки **Custom** подключите блок питания. Ручные правки и значения из BIOS запишите кнопкой **Применить**. Для быстрого переключения нажмите на название в строке **Мои пресеты**.
 3. Откройте **Мониторинг** клавишами `Alt+2`. Выберите график. Вкладка показывает только доступные датчики, включая корректные нулевые значения. Для возврата нажмите `Alt+1`.
 
 [![Температуры и обороты на реальном Legion](docs/screenshots/monitor-ru.png)](docs/screenshots/monitor-ru.png)
